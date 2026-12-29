@@ -1,0 +1,15 @@
+{
+  "name": "codbex-plugins",
+  "owner": {
+    "name": "codbex",
+    "url": "https://www.codbex.com"
+  },
+  "description": "Claude plugins published by codbex",
+  "plugins": [
+    {
+      "name": "codbex-developer",
+      "source": "./plugins/codbex-developer",
+      "description": "Build applications on the codbex products: write an intent, offer the application's data to AI assistants, and connect an assistant to a running application."
+    }
+  ]
+}
