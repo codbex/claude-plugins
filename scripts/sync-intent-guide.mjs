@@ -20,22 +20,38 @@
 // Every part of the guide goes to exactly one file. A part the map below does not name stops the
 // script, so a construct added by a release is never left out in silence.
 
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SKILL = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'codbex-developer', 'skills', 'write-intent');
-const REFERENCES = join(SKILL, 'references');
+const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'codbex-developer');
+const REFERENCES = join(PLUGIN, 'skills', 'write-intent', 'references');
 const VERSION_FILE = join(REFERENCES, 'VERSION');
 const GUIDE = 'components/engine/engine-intent/src/main/resources/intent-assistant-guide.md';
 // the Read tool answers about 25 000 tokens at once, so a larger file would be read in pieces
 const MAX_BYTES = 90_000;
+// The Claude directory takes no more text than this in a plugin. Images are not counted.
+const MAX_PLUGIN_BYTES = 500 * 1024;
+const IMAGES = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
+// the Read tool cuts a line longer than 2000 characters
+const MAX_LINE = 1000;
 
 // Parts written for the editor's own assistant and its tools. SKILL.md says what applies here.
 const SKIPPED = [
     '# Intent Assistant Guide', '## How you work', '## Proposing a change', '## The coverage audit', '## What is deliberately not intent',
     '## Capabilities',
 ];
+
+// Parts few applications need, which the published specification describes in full. The reference names
+// the page instead of repeating it, to stay within MAX_PLUGIN_BYTES.
+const PUBLISHED = {
+    '#### reports[].kind: balance': 'https://www.intentfile.org/spec/reports',
+    '#### reports[].kind: statement': 'https://www.intentfile.org/spec/reports',
+    '#### reports[].kind: ledger': 'https://www.intentfile.org/spec/reports',
+    '### exports': 'https://www.intentfile.org/spec/integration',
+    '### settlements': 'https://www.intentfile.org/spec/totals',
+    '### reversals': 'https://www.intentfile.org/spec/transitions-and-postings',
+};
 
 // file -> [title, the starts of the parts it holds]. A part is a heading of the guide, or, inside the
 // section on entities, a bold paragraph or a bullet of the field attributes.
@@ -74,7 +90,8 @@ const FILES = {
     'postings-and-totals.md': ['Postings, roll-ups and settlements', ['- `postings:', '### rollups', '### settlements']],
     'reports.md': ['Reports and dashboard tiles', [
         '- `ageing(', '- `orderBy:` (on a report)', '- relative moments', '- `aging:', '- `union:', '- `having:', '- `notExists:',
-        '### reports', '#### reports[]', '#### The status badge', '#### Statuses may be named', '### widgets',
+        '### reports', '#### reports[].parameters', '#### reports[].scope', '#### reports[].kind: balance', '#### reports[].kind: statement',
+        '#### reports[].kind: ledger', '#### reports[].chart', '#### reports[].widget', '#### The status badge', '#### Statuses may be named', '### widgets',
     ]],
     'messages.md': ['E-mail, documents by mail and share links', [
         '### notifications', '### a styled message', '### a sentence that depends', '### one look for every mail',
@@ -121,6 +138,55 @@ function withoutIssueNumbers(text) {
     return text.replace(/ ?\((#\d{3,5}(, | \/ )?)+\)/g, '');
 }
 
+/** One space where a YAML example aligns its columns with several. The indentation and the texts in quotes stay. */
+function withoutAlignment(line) {
+    const indent = /^ */.exec(line)[0];
+    return indent + line.slice(indent.length).replace(/"(?:[^"\\]|\\.)*"|'[^']*'| {2,}/g, (match) => (match.startsWith(' ') ? ' ' : match));
+}
+
+/** The same text in fewer bytes: the lines of a paragraph joined, and the YAML examples without their alignment. */
+function compact(text) {
+    const lines = [];
+    let fence = null;
+    let paragraph = false;
+    for (const line of text.split('\n')) {
+        const marker = /^\s*```(\w*)/.exec(line);
+        const startsBlock = /^\s*($|[-*+] |\d+[.)] |[|#<>])/.test(line);
+        if (marker || fence !== null) {
+            lines.push(fence === 'yaml' && !marker ? withoutAlignment(line) : line);
+        } else if (paragraph && !startsBlock && lines.at(-1).length + line.trim().length < MAX_LINE) {
+            lines[lines.length - 1] += ` ${line.trim()}`;
+        } else {
+            lines.push(line);
+        }
+        if (marker) {
+            fence = fence === null ? marker[1] : null;
+        }
+        paragraph = !marker && fence === null && !/^\s*($|[|#<])/.test(line);
+    }
+    return lines.join('\n');
+}
+
+function published(heading, url) {
+    return `${heading}\n\nNot repeated here. The specification describes it: ${url}. Read that page before you write one. `
+        + 'If you cannot, say so and leave this part out. Never guess its keys.';
+}
+
+/** What the directory counts: every file of the plugin that is not an image. */
+function pluginBytes(folder = PLUGIN) {
+    return readdirSync(folder, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && !IMAGES.includes(extname(entry.name)))
+        .reduce((sum, entry) => sum + statSync(join(entry.parentPath, entry.name)).size, 0);
+}
+
+function checkPluginSize() {
+    const bytes = pluginBytes();
+    if (bytes > MAX_PLUGIN_BYTES) {
+        throw new Error(`The plugin holds ${bytes} bytes of text, the directory takes ${MAX_PLUGIN_BYTES}: name another part in PUBLISHED`);
+    }
+    console.log(`The plugin holds ${bytes} of the ${MAX_PLUGIN_BYTES} bytes of text the directory takes.`);
+}
+
 function render(guide, version) {
     const parts = split(guide);
     const taken = new Set();
@@ -141,11 +207,11 @@ function render(guide, version) {
                     throw new Error(`${file}: "${part[0]}" is taken twice`);
                 }
                 taken.add(part);
-                body.push(part.join('\n').trimEnd());
+                body.push(PUBLISHED[start] ? published(part[0], PUBLISHED[start]) : part.join('\n').trimEnd());
             }
         }
         const text = `<!-- Generated by scripts/sync-intent-guide.mjs from the intent guide of Eclipse Dirigible ${version}. Do not edit. -->\n\n`
-            + `# ${title}\n\n${withoutIssueNumbers(body.join('\n\n'))}\n`;
+            + `# ${title}\n\n${compact(withoutIssueNumbers(body.join('\n\n')))}\n`;
         if (Buffer.byteLength(text) > MAX_BYTES) {
             throw new Error(`${file}: ${Buffer.byteLength(text)} bytes, more than ${MAX_BYTES} - divide it in the map`);
         }
@@ -196,6 +262,7 @@ try {
             console.log(`${String(Buffer.byteLength(text)).padStart(6)}  ${name}`);
         }
     }
+    checkPluginSize();
 } catch (error) {
     console.error(error.message);
     process.exit(1);

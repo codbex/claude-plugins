@@ -1,13 +1,13 @@
 {
   "name": "codbex-developer",
   "displayName": "codbex Developer",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Build applications on the codbex products: write an intent, offer the application's data to AI assistants, and connect an assistant to a running application.",
   "author": {
     "name": "codbex",
     "url": "https://www.codbex.com"
   },
-  "icon": "./logo.png",
+  "icon": "./.claude-plugin/icon.png",
   "homepage": "https://www.codbex.com/documentation/tooling/claude-plugin",
   "documentationUrl": "https://www.codbex.com/documentation/tooling/claude-plugin",
   "supportUrl": "https://github.com/codbex/claude-plugins/issues",

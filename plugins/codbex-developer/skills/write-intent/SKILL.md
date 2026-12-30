@@ -39,6 +39,8 @@ The references describe the intent language of the version in [references/VERSIO
 | [integration.md](references/integration.md) | incoming and outgoing data, uploads, scans, exact export files, event conditions |
 | [tools.md](references/tools.md) | what an AI assistant may read or propose. The skill `offer-assistant-tools` says how to choose |
 
+A few parts of `reports.md`, `integration.md`, `postings-and-totals.md` and `locking-and-status.md` name a page of the published specification instead: financial statements, export files, settlements, reversals. Read that page when the request needs one.
+
 When two references say different things, the one that describes the construct is right. The tables in `choosing-a-construct.md` are summaries.
 
 ## Easy to get wrong
@@ -70,7 +72,7 @@ curl -s -u admin:admin -H 'Content-Type: text/plain' --data-binary @app.intent \
 - An empty list: the file is valid. Otherwise each entry names the place and the reason. Correct exactly that and check again. The answer also repeats the whole model, which is why only `issues` is printed.
 - An empty list does not prove every name. Read these again yourself, a mistake in them is not reported: a field in the `filter:` of a `union:` member, a value compared across a relation (`Contract.Status != 1`, by its seed id), the role of an `assignee:`, a series missing from the `.numbers` file.
 - For a file with `uses:`, or to check against the project's own settings, add `?workspace=<workspace>&project=<project>&path=app.intent`. The other models must be in the same workspace.
-- `admin` / `admin` is the default of a local trial. For any other address ask the user for the address, never for a password: let them put the sign-in in `~/.netrc` and use `curl --netrc`.
+- `admin` / `admin` is the default of a local trial. For any other address never ask for a password: give the user the command with their address and `-u <their user name>`, which asks them for it, and read what it answers.
 - When nothing runs, offer to start a local one, and start it only when the user agrees:
 
 ```bash

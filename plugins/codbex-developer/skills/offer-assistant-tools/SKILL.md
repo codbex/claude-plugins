@@ -81,11 +81,11 @@ A tool that writes changes nothing when it is called. The values wait on the **P
 Generate, publish, and turn assistant access on under **Settings > Assistants** (it is off until then, and the address answers 404). Then list what a person with the application's role is offered:
 
 ```bash
-curl -s --netrc -H 'Content-Type: application/json' \
+curl -s -u admin:admin -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
   http://localhost:8080/services/mcp/<project>
 ```
 
-Test with a person who holds the application's role and nothing more, not as the administrator, who passes every role check. A tool that is missing from the list was refused at the publish (the **Problems** view says why) or is not for that person's role. To connect a real assistant, use the skill `connect-assistant`.
+The administrator passes every role check, so then let the user repeat it with `-u <user name>` of a person who holds the application's role and nothing more: `curl` asks them for the password. A tool that is missing from the list was refused at the publish (the **Problems** view says why) or is not for that person's role. To connect a real assistant, use the skill `connect-assistant`.
 
 Full documentation: https://www.dirigible.io/help/develop/assistant-tools

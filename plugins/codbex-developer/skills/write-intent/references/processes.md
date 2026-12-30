@@ -9,141 +9,76 @@
 ```yaml
 processes:
   - name: LoanApproval
-    trigger: { onCreate: Loan }          # start when a Loan is created
+    trigger: { onCreate: Loan } # start when a Loan is created
     steps:
-      - { name: review,   kind: userTask,    args: { assignee: librarian, form: ApproveLoan } }
-      - { name: longTerm, kind: decision,    args: { if: "days > 30", then: managerReview, else: end } }
+      - { name: review, kind: userTask, args: { assignee: librarian, form: ApproveLoan } }
+      - { name: longTerm, kind: decision, args: { if: "days > 30", then: managerReview, else: end } }
       - { name: managerReview, kind: userTask, args: { assignee: manager, form: ApproveLoan } }
 ```
 
-**Rules:** step `kind` is one of `userTask` / `serviceTask` / `decision` / `script` / `wait` /
-`parallel` / `forEach` / `end`. A `decision` must have `if` + `then`; `else` is optional. `then` / `else` must name
-a declared step or the literal `end` (or, inside a parallel branch or a `forEach` chain, `join` - see below). The `trigger` fires on exactly one lifecycle event of a declared
-entity - `onCreate`, `onUpdate` or `onDelete` - and may carry a `when` guard so the process starts only
-when the guard holds, e.g. `trigger: { onUpdate: Loan, when: "status == 'OVERDUE'" }`. A trigger may
-also start on a status change - `trigger: { onTransition: Invoice }` - which is what to use when the
-starting condition is a workflow status rather than a person's edit. It still starts at most once,
-but at most once **per process**: a record that already carries another flow's stamp still starts this
-one, which is what makes "on create, identify it; when identified, run the dunning flow" work. (Until
-that guard was scoped to the process, the follow-up flow silently never started - the create-triggered
-flow had already stamped every record.)
+**Rules:** step `kind` is one of `userTask` / `serviceTask` / `decision` / `script` / `wait` / `parallel` / `forEach` / `end`. A `decision` must have `if` + `then`; `else` is optional. `then` / `else` must name a declared step or the literal `end` (or, inside a parallel branch or a `forEach` chain, `join` - see below). The `trigger` fires on exactly one lifecycle event of a declared entity - `onCreate`, `onUpdate` or `onDelete` - and may carry a `when` guard so the process starts only when the guard holds, e.g. `trigger: { onUpdate: Loan, when: "status == 'OVERDUE'" }`. A trigger may also start on a status change - `trigger: { onTransition: Invoice }` - which is what to use when the starting condition is a workflow status rather than a person's edit. It still starts at most once, but at most once **per process**: a record that already carries another flow's stamp still starts this one, which is what makes "on create, identify it; when identified, run the dunning flow" work. (Until
+that guard was scoped to the process, the follow-up flow silently never started - the create-triggered flow had already stamped every record.)
 
-**Parallel branches (`kind: parallel`).** When two steps should run **concurrently** and rejoin before
-the next step - e.g. a technical and a commercial review of the same order - use a `parallel` step. It
-lists its `branches` (declared steps run at the same time) and the `next` step to continue at once every
-branch is done; it emits a BPMN parallel-gateway fork/join.
+**Parallel branches (`kind: parallel`).** When two steps should run **concurrently** and rejoin before the next step - e.g. a technical and a commercial review of the same order - use a `parallel` step. It lists its `branches` (declared steps run at the same time) and the `next` step to continue at once every branch is done; it emits a BPMN parallel-gateway fork/join.
 
 ```yaml
     steps:
       - { name: reviews, kind: parallel, args: { branches: [techReview, commercialReview], next: consolidate } }
-      - { name: techReview,       kind: userTask, args: { assignee: engineer, form: ReviewOrder } }
-      - { name: commercialReview, kind: userTask, args: { assignee: sales,    form: ReviewOrder } }
-      - { name: consolidate,      kind: serviceTask, args: { setRelationField: Status, value: 2 } }
+      - { name: techReview, kind: userTask, args: { assignee: engineer, form: ReviewOrder } }
+      - { name: commercialReview, kind: userTask, args: { assignee: sales, form: ReviewOrder } }
+      - { name: consolidate, kind: serviceTask, args: { setRelationField: Status, value: 2 } }
       - { name: done, kind: end }
 ```
 
-A branch is a **chain**, not a single step: it starts at the branch step and continues through that
-step's own routing (`next`, a decision's `then`/`else`, a boundary `timeout`/`expire`, an `endOn`
-`next`), and it may
-itself be a nested `parallel`. Everything reachable that way belongs to the branch and runs
-concurrently with the sibling branches.
+A branch is a **chain**, not a single step: it starts at the branch step and continues through that step's own routing (`next`, a decision's `then`/`else`, a boundary `timeout`/`expire`, an `endOn` `next`), and it may itself be a nested `parallel`. Everything reachable that way belongs to the branch and runs concurrently with the sibling branches.
 
 ```yaml
     steps:
       - { name: reviews, kind: parallel, args: { branches: [techReview, commercial], next: consolidate } }
       # branch 1 - a two-step chain: the second step declares no routing, so it joins
-      - { name: techReview,  kind: userTask,    args: { assignee: engineer, form: ReviewOrder, next: techSignoff } }
+      - { name: techReview, kind: userTask, args: { assignee: engineer, form: ReviewOrder, next: techSignoff } }
       - { name: techSignoff, kind: serviceTask, args: { setRelationField: TechStatus, value: 2 } }
       # branch 2 - a nested fork; it declares no `next`, so its join flows into the outer join
-      - { name: commercial,  kind: parallel,    args: { branches: [pricing, legal] } }
-      - { name: pricing,     kind: decision,    args: { if: "amount > 1000", then: escalate, else: join } }
-      - { name: escalate,    kind: userTask,    args: { assignee: manager, form: ReviewOrder } }
-      - { name: legal,       kind: userTask,    args: { assignee: legal,   form: ReviewOrder } }
+      - { name: commercial, kind: parallel, args: { branches: [pricing, legal] } }
+      - { name: pricing, kind: decision, args: { if: "amount > 1000", then: escalate, else: join } }
+      - { name: escalate, kind: userTask, args: { assignee: manager, form: ReviewOrder } }
+      - { name: legal, kind: userTask, args: { assignee: legal, form: ReviewOrder } }
       - { name: consolidate, kind: serviceTask, args: { setRelationField: Status, value: 3 } }
 ```
 
-Rules: at least two `branches`, each a declared step. Inside a branch there is **no positional
-fall-through** - a step routes explicitly (`next` / `then` / `else`), or, declaring no routing at all,
-it is a branch terminal and flows into the join. Route to the literal **`join`** to converge on the
-enclosing join explicitly - needed when a decision inside a branch must rejoin from both arms (`else:
-join` above); `join` means nothing outside a branch, and no step may be named `join`. A branch must
-never route to `end`: the join would wait forever for a token that ended. A step may belong to only one
-branch, and only its fork may route into a branch - in particular a branch converges on `join`, never
-on the fork's own `next` directly. A top-level fork needs a `next` (a declared step or `end`); a
-**nested** fork may omit it, and then joins into its own enclosing join. A `timeout` inside a branch
-does not withdraw its task, so its `then` chain runs beside the branch: it ends where it reaches the
-join without counting as the branch's arrival, and it must never route back into a step the branch
-runs anyway (that step would run twice). A reminder chain that waits for a person keeps the process
-open until that task is done, even after the rest of the flow ended.
+Rules: at least two `branches`, each a declared step. Inside a branch there is **no positional fall-through** - a step routes explicitly (`next` / `then` / `else`), or, declaring no routing at all, it is a branch terminal and flows into the join. Route to the literal **`join`** to converge on the enclosing join explicitly - needed when a decision inside a branch must rejoin from both arms (`else: join` above); `join` means nothing outside a branch, and no step may be named `join`. A branch must never route to `end`: the join would wait forever for a token that ended. A step may belong to only one branch, and only its fork may route into a branch - in particular a branch converges on `join`, never on the fork's own `next` directly. A top-level fork needs a `next` (a declared step or `end`); a **nested** fork may omit it, and then joins into its own enclosing join. A `timeout` inside a branch
+does not withdraw its task, so its `then` chain runs beside the branch: it ends where it reaches the join without counting as the branch's arrival, and it must never route back into a step the branch runs anyway (that step would run twice). A reminder chain that waits for a person keeps the process open until that task is done, even after the rest of the flow ended.
 
-**Business key on the trigger.** By default a started process instance's BPM business key is the
-record's primary key (a bare number in the Processes admin view). Name a more readable trigger-entity
-field with `businessKey:`, and optionally let the platform mint a value when the field is blank with
-`businessKeyStrategy: timestamp` (a `yyyyMMddHHmmss` string; the field must then be `string`/`text`):
+**Business key on the trigger.** By default a started process instance's BPM business key is the record's primary key (a bare number in the Processes admin view). Name a more readable trigger-entity field with `businessKey:`, and optionally let the platform mint a value when the field is blank with `businessKeyStrategy: timestamp` (a `yyyyMMddHHmmss` string; the field must then be `string`/`text`):
 
 ```yaml
 trigger: { onCreate: Order, businessKey: number, businessKeyStrategy: timestamp }
 ```
 
-Prefer the document's number field as the business key on document (header-items) entities - the
-Processes view then reads "SO00000042" instead of "17".
+Prefer the document's number field as the business key on document (header-items) entities - the Processes view then reads "SO00000042" instead of "17".
 
-**Assignees.** A `userTask`'s `assignee` is normally a role / candidate-group name (e.g. `manager`).
-Use the literal **`assignee: personal`** to route the task to the **record owner's** Inbox instead -
-the task lands with whoever owns the triggering record. This requires the trigger entity to declare a
-`personal:` relation (see *Personal surfaces*), which is how the owner is resolved; the parser rejects
-`assignee: personal` when there is no personal relation to resolve the owner from.
+**Assignees.** A `userTask`'s `assignee` is normally a role / candidate-group name (e.g. `manager`). Use the literal **`assignee: personal`** to route the task to the **record owner's** Inbox instead - the task lands with whoever owns the triggering record. This requires the trigger entity to declare a `personal:` relation (see *Personal surfaces*), which is how the owner is resolved; the parser rejects `assignee: personal` when there is no personal relation to resolve the owner from.
 
-When **more than one role** may decide the task - "an approver decides, and so may an administrator of
-the module" - give `assignee` a **list** of role names: `assignee: [approver, moduleAdmin]`. Each name is
-a candidate group of the task, so a person holding either role finds it in their Inbox and may claim it;
-do not invent a third role for both groups' people, and do not split the decision into two parallel
-tasks. Every entry is a role name: `personal` and a relation walk route the task to one person and are
-refused inside a list. A walk's `fallback` takes the same list form.
+When **more than one role** may decide the task - "an approver decides, and so may an administrator of the module" - give `assignee` a **list** of role names: `assignee: [approver, moduleAdmin]`. Each name is a candidate group of the task, so a person holding either role finds it in their Inbox and may claim it; do not invent a third role for both groups' people, and do not split the decision into two parallel tasks. Every entry is a role name: `personal` and a relation walk route the task to one person and are refused inside a list. A walk's `fallback` takes the same list form.
 
-**Assignee by relation walk.** When the reviewer is a person the RECORD names - the requester's
-manager, the customer's account manager, the department's approver - give `assignee` a **path** off
-the trigger entity instead of a name:
+**Assignee by relation walk.** When the reviewer is a person the RECORD names - the requester's manager, the customer's account manager, the department's approver - give `assignee` a **path** off the trigger entity instead of a name:
 
 ```yaml
 - name: approve
   kind: userTask
   args:
-    assignee: { path: employee.manager, fallback: manager }   # walk, then a claimable group
+    assignee: { path: employee.manager, fallback: manager } # walk, then a claimable group
     form: ApproveRequest
 ```
 
-**Rules:** every segment is a **to-one relation** (the first of the trigger entity, each further one
-of the previous target) and the walk ends at an entity that declares `identity:` - that is what maps
-the record to a login. A **cross-model** relation may only be the **last** segment (a projection
-carries the target's own properties but not its relations). Every hop is checked at parse time, so a
-dangling segment fails Generate, not the running process.
+**Rules:** every segment is a **to-one relation** (the first of the trigger entity, each further one of the previous target) and the walk ends at an entity that declares `identity:` - that is what maps the record to a login. A **cross-model** relation may only be the **last** segment (a projection carries the target's own properties but not its relations). Every hop is checked at parse time, so a dangling segment fails Generate, not the running process.
 
-`fallback` is **required** and names the candidate group. The walk is resolved at **task entry**
-(later than `assignee: personal`, which is fixed at process start - so a relation an earlier step of
-the same process set is visible), and when it resolves to nobody - a null hop, a deleted record, a
-blank identity - the task is created unassigned and the fallback group can still claim it. That is
-what stops an unresolvable path from minting a task nobody can see.
+`fallback` is **required** and names the candidate group. The walk is resolved at **task entry** (later than `assignee: personal`, which is fixed at process start - so a relation an earlier step of the same process set is visible), and when it resolves to nobody - a null hop, a deleted record, a blank identity - the task is created unassigned and the fallback group can still claim it. That is what stops an unresolvable path from minting a task nobody can see.
 
-**Nobody approves their own work.** A user task whose form offers `approve` cannot be claimed or
-completed by whoever completed another user task of the same process instance - the submitter gets a
-409 naming what they tried and the record, in their language ("You cannot approve your own <record>.",
-"You cannot take this task: it is about your own <record>."). Name the steps yourself with `separateFrom: submit` (or a
-list; `separateFrom: []` turns the default off). When the record is submitted by being created - a
-leave request, an expense claim, a timesheet with no submit task - add `separateFrom: personal` (alone
-or in the list, e.g. `[personal, review]`): it keeps the record's owner (the trigger entity's
-`personal: true` relation, as `assignee: personal` resolves it) off the task, whoever created the
-record, so an approval falling back to a group the owner is in cannot be taken by them. It needs that
-`personal: true` relation and is not part of the default. The deployment's `.settings` `access.extraRoles`
-(a multitenant app's `Owner` / `User` - every tenant member) are never a task's candidates unless the
-step says `extraRoles: true`, so route a submit task with `assignee: personal` and an approval with a
-relation walk rather than a role nobody in the tenant holds.
+**Nobody approves their own work.** A user task whose form offers `approve` cannot be claimed or completed by whoever completed another user task of the same process instance - the submitter gets a 409 naming what they tried and the record, in their language ("You cannot approve your own <record>.", "You cannot take this task: it is about your own <record>."). Name the steps yourself with `separateFrom: submit` (or a list; `separateFrom: []` turns the default off). When the record is submitted by being created - a leave request, an expense claim, a timesheet with no submit task - add `separateFrom: personal` (alone or in the list, e.g. `[personal, review]`): it keeps the record's owner (the trigger entity's `personal: true` relation, as `assignee: personal` resolves it) off the task, whoever created the record, so an approval falling back to a group the owner is in cannot be taken by them. It needs that
+`personal: true` relation and is not part of the default. The deployment's `.settings` `access.extraRoles` (a multitenant app's `Owner` / `User` - every tenant member) are never a task's candidates unless the step says `extraRoles: true`, so route a submit task with `assignee: personal` and an approval with a relation walk rather than a role nobody in the tenant holds.
 
-**Hold the record while its approver decides: `onClaim` / `onUnclaim`.** A flow started on create
-(`trigger: { onCreate: SalesOrder }`) leaves the document DRAFT while its first user task waits, so a
-`forbidWhen: "SalesOrder.Status != DRAFT"` on its lines freezes nothing and the approver can confirm a
-total that changed under them. Declare both on the user task - the record moves while the task is
-claimed and moves back when it is unclaimed:
+**Hold the record while its approver decides: `onClaim` / `onUnclaim`.** A flow started on create (`trigger: { onCreate: SalesOrder }`) leaves the document DRAFT while its first user task waits, so a `forbidWhen: "SalesOrder.Status != DRAFT"` on its lines freezes nothing and the approver can confirm a total that changed under them. Declare both on the user task - the record moves while the task is claimed and moves back when it is unclaimed:
 
 ```yaml
 - { name: confirm, kind: userTask, args: { assignee: approver, form: ConfirmSalesOrder,
@@ -151,224 +86,137 @@ claimed and moves back when it is unclaimed:
     onUnclaim: { setRelationField: Status, value: DRAFT } } }
 ```
 
-Each half names a to-one relation of the trigger record (the status) and a seeded name or id; the two
-come together, name the same relation and different values, and the record's `lifecycle:` must allow
-both moves (DRAFT -> SUBMITTED and SUBMITTED -> DRAFT). Such a task completes only claimed - a
-completion of the unclaimed task answers 409 - and a task created already assigned (`assignee:
-personal`, a relation walk) counts as claimed from the start. The decision step after the task then
-moves the record on from SUBMITTED, so give the lifecycle that edge too.
+Each half names a to-one relation of the trigger record (the status) and a seeded name or id; the two come together, name the same relation and different values, and the record's `lifecycle:` must allow both moves (DRAFT -> SUBMITTED and SUBMITTED -> DRAFT). Such a task completes only claimed - a completion of the unclaimed task answers 409 - and a task created already assigned (`assignee: personal`, a relation walk) counts as claimed from the start. The decision step after the task then moves the record on from SUBMITTED, so give the lifecycle that edge too.
 
-**Who decided, and when: `stamp`.** To show "approved by, approved at" on the record (its page, a
-list, a report, a notify body such as `Approved by {decidedBy}`), stamp the user task - never write a
-delegate for it:
+**Who decided, and when: `stamp`.** To show "approved by, approved at" on the record (its page, a list, a report, a notify body such as `Approved by {decidedBy}`), stamp the user task - never write a delegate for it:
 
 ```yaml
 - { name: review, kind: userTask, args: { assignee: approver, form: ReviewRequest,
     stamp: { by: decidedBy, at: decidedAt } } }
 ```
 
-`by` names a string field of the trigger record (the completer's login) or a to-one relation to the
-entity that declares `identity:` (the completer's record, e.g. `by: ApprovedBy` to an `Employee`);
-`at` names a timestamp field; either may stand alone. Both are written when the task completes, by the
-platform, so declare the fields `readOnly: true` - nobody edits them through a form.
+`by` names a string field of the trigger record (the completer's login) or a to-one relation to the entity that declares `identity:` (the completer's record, e.g. `by: ApprovedBy` to an `Employee`); `at` names a timestamp field; either may stand alone. Both are written when the task completes, by the platform, so declare the fields `readOnly: true` - nobody edits them through a form.
 
-**Several named people decide together: `forEach` on a user task.** For "two of the three people named
-on the order must approve", model the people as rows (an entity with a to-one to the record and a
-to-one to the identity entity) and ask the task once per row - never write one step per approver:
+**Several named people decide together: `forEach` on a user task.** For "two of the three people named on the order must approve", model the people as rows (an entity with a to-one to the record and a to-one to the identity entity) and ask the task once per row - never write one step per approver:
 
 ```yaml
 - name: approve
   kind: userTask
   args:
-    forEach: OrderApprover                       # rows whose to-one points at the trigger record
-    assignee: { path: Approver, fallback: manager }   # walked from the ROW
-    form: ApproveOrder                           # shows the trigger record; no `editable` fields
-    stamp: { at: decidedAt }                     # written on the ROW
-    outcome: decision                            # string field of the ROW: the action chosen
-    completeWhen: { action: approve, count: 2 }  # or: all | any | { action: approve, percent: 50 }
-    failWhen: { action: reject, count: 1 }       # optional
+    forEach: OrderApprover # rows whose to-one points at the trigger record
+    assignee: { path: Approver, fallback: manager } # walked from the ROW
+    form: ApproveOrder # shows the trigger record; no `editable` fields
+    stamp: { at: decidedAt } # written on the ROW
+    outcome: decision # string field of the ROW: the action chosen
+    completeWhen: { action: approve, count: 2 } # or: all | any | { action: approve, percent: 50 }
+    failWhen: { action: reject, count: 1 } # optional
 - { name: decide, kind: decision, args: { if: "approveResult == 'complete'", then: activate, else: refuse } }
 ```
 
-- Branch on `<step>Result`, never on `action` (that is only the last answer): `complete`
-  (`completeWhen` met), `failed` (`failWhen` met, checked first) or `exhausted` (everybody answered,
-  or there were no rows, and neither was met). When a rule is met the remaining tasks disappear.
-- `all` / `any` count every answer whichever action it is; name the `action` when a refusal must not
-  count. `percent` is of the people asked, rounded up.
-- The rows are read when the step is entered; rows added later are not asked, and a deleted row's task
-  ends and counts as not answered. A process started `onCreate` of the record runs before its rows are
-  added, so put a user task (submit) before this step.
-- A person named by two rows gets one task. Nobody answers a step twice, so two rows that fall back to
-  the group need two different members of it.
-- `sequential: true` asks one after another in row order. `via: <relation>` names the row's relation to
-  the record when it has several.
-- Not with it: `onClaim` / `onUnclaim`, a role or `personal` assignee, a form with `editable` fields.
-  `timeout`, `expire`, `endOn` and `setRelationField` act on the step as a whole; `separateFrom` applies
-  to each person.
+- Branch on `<step>Result`, never on `action` (that is only the last answer): `complete` (`completeWhen` met), `failed` (`failWhen` met, checked first) or `exhausted` (everybody answered, or there were no rows, and neither was met). When a rule is met the remaining tasks disappear.
+- `all` / `any` count every answer whichever action it is; name the `action` when a refusal must not count. `percent` is of the people asked, rounded up.
+- The rows are read when the step is entered; rows added later are not asked, and a deleted row's task ends and counts as not answered. A process started `onCreate` of the record runs before its rows are added, so put a user task (submit) before this step.
+- A person named by two rows gets one task. Nobody answers a step twice, so two rows that fall back to the group need two different members of it.
+- `sequential: true` asks one after another in row order. `via: <relation>` names the row's relation to the record when it has several.
+- Not with it: `onClaim` / `onUnclaim`, a role or `personal` assignee, a form with `editable` fields. `timeout`, `expire`, `endOn` and `setRelationField` act on the step as a whole; `separateFrom` applies to each person.
 
-**A few steps for each line: `kind: forEach`.** When every row of a list needs steps of its own - reserve
-each order line, ask about the one that is out of stock - run a chain of steps once per row. Do not write
-one step that loops over the lines in a delegate: there, one failed line holds up all the others.
+**A few steps for each line: `kind: forEach`.** When every row of a list needs steps of its own - reserve each order line, ask about the one that is out of stock - run a chain of steps once per row. Do not write one step that loops over the lines in a delegate: there, one failed line holds up all the others.
 
 ```yaml
-- { name: lines,    kind: forEach,     args: { rows: OrderLine, step: reserve, next: decide } }
-- { name: reserve,  kind: serviceTask, args: { delegate: custom.orders.ReserveLine,
+- { name: lines, kind: forEach, args: { rows: OrderLine, step: reserve, next: decide } }
+- { name: reserve, kind: serviceTask, args: { delegate: custom.orders.ReserveLine,
                                                retry: { count: 3, every: PT30S }, onError: ask, next: reserved } }
-- { name: ask,      kind: userTask,    args: { assignee: warehouse, form: ResolveLine, next: asked } }   # form forEntity: OrderLine
-- { name: asked,    kind: decision,    args: { if: "action == 'retry'", then: reserve, else: join } }
-- { name: reserved, kind: serviceTask, args: { setField: outcome, value: reserved, next: join } }        # writes the LINE
-- { name: decide,   kind: decision,    args: { if: "linesResult == 'complete'", then: done, else: nothing } }
+- { name: ask, kind: userTask, args: { assignee: warehouse, form: ResolveLine, next: asked } } # form forEntity: OrderLine
+- { name: asked, kind: decision, args: { if: "action == 'retry'", then: reserve, else: join } }
+- { name: reserved, kind: serviceTask, args: { setField: outcome, value: reserved, next: join } } # writes the LINE
+- { name: decide, kind: decision, args: { if: "linesResult == 'complete'", then: done, else: nothing } }
 ```
 
-- `rows` is an entity with one to-one relation to the trigger entity (`via: <relation>` when it has
-  several), `step` the first step of the chain, `next` the step once every row is through.
-- The chain follows the rules of a `parallel` branch: every step names its `next` (a decision its `then`
-  and `else`), `join` ends the row, and no step routes to `end`. It is entered only through the `forEach`
-  step.
-- Inside the chain everything is about the ROW: conditions, `setField` / `setRelationField` / `set`, the
-  assignee walk, notify, `stamp`, a task's form (`forEntity` is the row's entity). The document is
-  `record.<field>`: in a condition (`if: "quantity > 10 && record.priority > 1"` - its fields only, not its
-  to-ones), as what a setter writes (`setField: record.state`), and in a notify's `to`, `subject` and `body`.
-  Never as a `value` or in `fields:` - those are literals, and it is refused there; copy with a `delegate`.
-- Branch afterwards on `<step>Result`: `complete` (at least one row went through) or `exhausted` (no rows,
-  or all were deleted meanwhile). To act on how the rows ended, write it on each row.
-- The rows are read when the step is entered; rows added later are not run, a deleted row's steps end. A
-  process started `onCreate` runs before its rows are added, so put a user task (submit) before this step.
-- A failed row does not hold up the others; `retry` / `onError` are per row. A delegate may be run again
-  after a failure, so make it safe to repeat.
-- Data a delegate hands to a later step of the row is declared in `vars` / `produces`, and only the steps of
-  that chain can read it.
-- Not in the chain: another `forEach` (step or user task), `endOn`, an event `wait` (a timed one works),
-  `script`, a `call` of a script, a notify with `forEach`.
+- `rows` is an entity with one to-one relation to the trigger entity (`via: <relation>` when it has several), `step` the first step of the chain, `next` the step once every row is through.
+- The chain follows the rules of a `parallel` branch: every step names its `next` (a decision its `then` and `else`), `join` ends the row, and no step routes to `end`. It is entered only through the `forEach` step.
+- Inside the chain everything is about the ROW: conditions, `setField` / `setRelationField` / `set`, the assignee walk, notify, `stamp`, a task's form (`forEntity` is the row's entity). The document is `record.<field>`: in a condition (`if: "quantity > 10 && record.priority > 1"` - its fields only, not its to-ones), as what a setter writes (`setField: record.state`), and in a notify's `to`, `subject` and `body`. Never as a `value` or in `fields:` - those are literals, and it is refused there; copy with a `delegate`.
+- Branch afterwards on `<step>Result`: `complete` (at least one row went through) or `exhausted` (no rows, or all were deleted meanwhile). To act on how the rows ended, write it on each row.
+- The rows are read when the step is entered; rows added later are not run, a deleted row's steps end. A process started `onCreate` runs before its rows are added, so put a user task (submit) before this step.
+- A failed row does not hold up the others; `retry` / `onError` are per row. A delegate may be run again after a failure, so make it safe to repeat.
+- Data a delegate hands to a later step of the row is declared in `vars` / `produces`, and only the steps of that chain can read it.
+- Not in the chain: another `forEach` (step or user task), `endOn`, an event `wait` (a timed one works), `script`, a `call` of a script, a notify with `forEach`.
 
-**Approve/Reject on a user task = branch on the chosen `action`.** A task form's button (e.g. Approve,
-Reject) completes the task with an `action` variable; put a `decision` immediately after the task that
-tests it. Continue on approve, branch to a cancel-and-end on reject - or loop the reject branch back to
-the task (the loop re-reads the entity fresh on retry):
+**Approve/Reject on a user task = branch on the chosen `action`.** A task form's button (e.g. Approve, Reject) completes the task with an `action` variable; put a `decision` immediately after the task that tests it. Continue on approve, branch to a cancel-and-end on reject - or loop the reject branch back to the task (the loop re-reads the entity fresh on retry):
 
 ```yaml
 processes:
   - name: InvoiceApproval
     trigger: { onCreate: Invoice }
     steps:
-      - { name: approve,  kind: userTask,    args: { assignee: approver, form: ApproveInvoice } }
-      - { name: decide,   kind: decision,    args: { if: "action == 'approve'", then: activate, else: cancel } }
+      - { name: approve, kind: userTask, args: { assignee: approver, form: ApproveInvoice } }
+      - { name: decide, kind: decision, args: { if: "action == 'approve'", then: activate, else: cancel } }
       - { name: activate, kind: serviceTask, args: { setField: status, value: APPROVED, next: done } }
-      - { name: cancel,   kind: serviceTask, args: { setField: status, value: CANCELLED, next: end } }   # or `else: approve` to loop
-      - { name: done,     kind: end }
+      - { name: cancel, kind: serviceTask, args: { setField: status, value: CANCELLED, next: end } } # or `else: approve` to loop
+      - { name: done, kind: end }
 ```
 
-A user-task form with **more than one** completing action must be followed by a decision like this
-(enforced at parse time); a **single**-action task (e.g. `issue`) flows on linearly - typically a
-`setField` status change, then the next user task - with no decision.
+A user-task form with **more than one** completing action must be followed by a decision like this (enforced at parse time); a **single**-action task (e.g. `issue`) flows on linearly - typically a `setField` status change, then the next user task - with no decision.
 
-**Clearing a field the flow wrote: `clearField`.** A `setField` needs a `value`, and a blank one is
-refused (it reads as "I forgot to fill this in"), so the erasure is its own key:
-`clearField: <field>`, naming a `string`/`text` field of the trigger entity and nothing else - no
-`value`, and never combined with `setField`/`setRelationField`. It writes the same targeted
-single-column update, assigning nothing. The case it exists for is the error route: the flow records
-the failure text with `setField: errorMessage, value: "{error}"`, and an instance re-driven to
-success would otherwise end in a success status still carrying the previous failure's explanation.
+**Clearing a field the flow wrote: `clearField`.** A `setField` needs a `value`, and a blank one is refused (it reads as "I forgot to fill this in"), so the erasure is its own key: `clearField: <field>`, naming a `string`/`text` field of the trigger entity and nothing else - no `value`, and never combined with `setField`/`setRelationField`. It writes the same targeted single-column update, assigning nothing. The case it exists for is the error route: the flow records the failure text with `setField: errorMessage, value: "{error}"`, and an instance re-driven to success would otherwise end in a success status still carrying the previous failure's explanation.
 
 ```yaml
   steps:
     - { name: resetError, kind: serviceTask, args: { clearField: errorMessage, next: provision } }
 ```
 
-**Recording when the flow got there: `value: "{now}"`.** On a `timestamp` or `date` field of the
-trigger entity, `setField` takes the whole value `"{now}"` - and only that - and stamps the moment
-the step runs (the current instant on a `timestamp`, today on a `date`). Quote it: an unquoted
-`{now}` is a YAML map. It is never valid on a `string`/`text` field (it would store the text
-`{now}`), and never inside a larger value (`"at {now}"`). Use it for an `approvedAt` / `shippedAt`
-beside the status the flow sets - no `delegate:` needed:
+**Recording when the flow got there: `value: "{now}"`.** On a `timestamp` or `date` field of the trigger entity, `setField` takes the whole value `"{now}"` - and only that - and stamps the moment the step runs (the current instant on a `timestamp`, today on a `date`). Quote it: an unquoted `{now}` is a YAML map. It is never valid on a `string`/`text` field (it would store the text `{now}`), and never inside a larger value (`"at {now}"`). Use it for an `approvedAt` / `shippedAt` beside the status the flow sets - no `delegate:` needed:
 
 ```yaml
   steps:
     - { name: stampApproved, kind: serviceTask, args: { setField: approvedAt, value: "{now}", next: markApproved } }
-    - { name: markApproved,  kind: serviceTask, args: { setRelationField: Status, value: 2, next: end } }
+    - { name: markApproved, kind: serviceTask, args: { setRelationField: Status, value: 2, next: end } }
 ```
 
-**Setting a status modelled as a relation: `setRelationField`.** When the status is a plain
-`string`/`text` field, use `setField` as above. When the status is a **to-one relation** (a FK to a
-settings/nomenclature entity like `Status`), use `setRelationField: <Relation>, value: <id>` to set the
-FK to a seed row's integer id. `value` must be the integer id of a seed row of the related entity (e.g.
-the `Status` whose name is `APPROVED`); the relation must be a `manyToOne`/`oneToOne` of the process's
-trigger entity. `setRelationField` works on a `serviceTask` (like `setField`) **and** directly on a
-`userTask` (the FK is set the moment the task completes).
+**Setting a status modelled as a relation: `setRelationField`.** When the status is a plain `string`/`text` field, use `setField` as above. When the status is a **to-one relation** (a FK to a settings/nomenclature entity like `Status`), use `setRelationField: <Relation>, value: <id>` to set the FK to a seed row's integer id. `value` must be the integer id of a seed row of the related entity (e.g. the `Status` whose name is `APPROVED`); the relation must be a `manyToOne`/`oneToOne` of the process's trigger entity. `setRelationField` works on a `serviceTask` (like `setField`) **and** directly on a `userTask` (the FK is set the moment the task completes).
 
-**Writing the record the trigger belongs to: `<relation>.<member>`.** A flow triggered by one record
-often has to move the status of ANOTHER - an approval request moving its order to APPROVED, a
-shipment moving its order to SHIPPED. Do not write a `delegate:` for that: `setField`, `clearField`
-and `setRelationField` each accept one hop through a `manyToOne`/`oneToOne` relation of the trigger
-entity - the first segment names the relation, the second a member of the record it points at:
+**Writing the record the trigger belongs to: `<relation>.<member>`.** A flow triggered by one record often has to move the status of ANOTHER - an approval request moving its order to APPROVED, a shipment moving its order to SHIPPED. Do not write a `delegate:` for that: `setField`, `clearField` and `setRelationField` each accept one hop through a `manyToOne`/`oneToOne` relation of the trigger entity - the first segment names the relation, the second a member of the record it points at:
 
 ```yaml
   steps:
     - { name: markOrderApproved, kind: serviceTask, args: { setRelationField: order.Status, value: APPROVED, next: markDone } }
-    - { name: markDone,          kind: serviceTask, args: { setRelationField: Status, value: DONE, next: end } }
+    - { name: markDone, kind: serviceTask, args: { setRelationField: Status, value: DONE, next: end } }
 ```
 
-Every rule of the plain setter applies to the member (its type, `{now}`, `{error}`), and a status name
-is a seed of the TARGET's nomenclature. The write goes through the target's own repository, so the
-target's `lifecycle:` judges it (a move it does not model fails the step), its `stampOn` fields and
-history are written, and its `-transitioned` event goes out - which also makes that status the flow's
-column on the target's REST surface. Exactly one dot; the relation must be a local to-one (not a
-collection, not a field, not a cross-model entity). A trigger record whose relation is empty is
-skipped with a warning.
+Every rule of the plain setter applies to the member (its type, `{now}`, `{error}`), and a status name is a seed of the TARGET's nomenclature. The write goes through the target's own repository, so the target's `lifecycle:` judges it (a move it does not model fails the step), its `stampOn` fields and history are written, and its `-transitioned` event goes out - which also makes that status the flow's column on the target's REST surface. Exactly one dot; the relation must be a local to-one (not a collection, not a field, not a cross-model entity). A trigger record whose relation is empty is skipped with a warning.
 
-**Several members that change as one fact: `set:`.** Each setter step is its own job and its own
-transaction, so two steps that belong together - a job releasing its slot as it completes, a machine
-cleared field by field - leave a half-written state between them that another writer (or a crash)
-can see. Write them in ONE step with a `set:` map instead: one statement, so the record's
-`lifecycle:`, `stampOn` stamps and label judge the change as a whole, and one `-transitioned` event.
-Recommend it whenever several members change together:
+**Several members that change as one fact: `set:`.** Each setter step is its own job and its own transaction, so two steps that belong together - a job releasing its slot as it completes, a machine cleared field by field - leave a half-written state between them that another writer (or a crash) can see. Write them in ONE step with a `set:` map instead: one statement, so the record's `lifecycle:`, `stampOn` stamps and label judge the change as a whole, and one `-transitioned` event. Recommend it whenever several members change together:
 
 ```yaml
   steps:
-    - { name: begin,       kind: serviceTask, args: { set: { errorMessage: null, Status: RUNNING }, next: work } }
-    - { name: finish,      kind: serviceTask, args: { set: { slotKey: null, Status: DONE }, next: end } }
-    - { name: fail,        kind: serviceTask, args: { set: { errorMessage: "{error}", Status: FAILED }, next: end } }
+    - { name: begin, kind: serviceTask, args: { set: { errorMessage: null, Status: RUNNING }, next: work } }
+    - { name: finish, kind: serviceTask, args: { set: { slotKey: null, Status: DONE }, next: end } }
+    - { name: fail, kind: serviceTask, args: { set: { errorMessage: "{error}", Status: FAILED }, next: end } }
     - { name: freeMachine, kind: serviceTask, args: { set: { machine.lastReading: null, machine.operator: null }, next: end } }
 ```
 
-Each key is what a single setter accepts (a field or a to-one relation, of the trigger or one hop
-away) and each value follows that setter's rule: a literal, `"{error}"` or `null` (the `clearField`
-erasure) on a `string`/`text` field, `"{now}"` on a `timestamp`/`date` field, a seeded name or id on a
-to-one relation (never `null`). ALL keys address the same record - all plain, or all through the same
-relation; writing two records is two steps. `set:` stands alone: never combined with
-`setField`/`clearField`/`setRelationField`/`value`, a `delegate:`, `call:` or `notify:`. On a
-`userTask` it may name to-one relations only, as `setRelationField` there.
+Each key is what a single setter accepts (a field or a to-one relation, of the trigger or one hop away) and each value follows that setter's rule: a literal, `"{error}"` or `null` (the `clearField` erasure) on a `string`/`text` field, `"{now}"` on a `timestamp`/`date` field, a seeded name or id on a to-one relation (never `null`). ALL keys address the same record - all plain, or all through the same relation; writing two records is two steps. `set:` stands alone: never combined with `setField`/`clearField`/`setRelationField`/`value`, a `delegate:`, `call:` or `notify:`. On a `userTask` it may name to-one relations only, as `setRelationField` there.
 
 **Where to put the status set - the pattern to follow (and to recommend to users):**
 
-- **A task FOLLOWED BY a decision (Approve/Reject) → set the status on a `serviceTask` on the chosen
-  branch, NOT on the task itself.** If you set the status on the Approve user task and then branch on
-  the result, a Reject still runs the on-task setter first, so the record flips
-  `DRAFT → APPROVED → CANCELLED` - an **artificial APPROVED transition** that never should have happened.
-  Put the set on a serviceTask after the decision so each outcome sets exactly its own status:
+- **A task FOLLOWED BY a decision (Approve/Reject) → set the status on a `serviceTask` on the chosen branch, NOT on the task itself.** If you set the status on the Approve user task and then branch on the result, a Reject still runs the on-task setter first, so the record flips `DRAFT → APPROVED → CANCELLED` - an **artificial APPROVED transition** that never should have happened. Put the set on a serviceTask after the decision so each outcome sets exactly its own status:
 
   ```yaml
   steps:
-    - { name: approve,  kind: userTask,    args: { assignee: approver, form: ApproveInvoice } }   # no set here
-    - { name: decide,   kind: decision,    args: { if: "action == 'approve'", then: activate, else: cancel } }
-    - { name: activate, kind: serviceTask, args: { setRelationField: Status, value: 2, next: issue } }   # APPROVED only on approve
-    - { name: cancel,   kind: serviceTask, args: { setRelationField: Status, value: 5, next: end } }      # CANCELLED only on reject
+    - { name: approve, kind: userTask, args: { assignee: approver, form: ApproveInvoice } } # no set here
+    - { name: decide, kind: decision, args: { if: "action == 'approve'", then: activate, else: cancel } }
+    - { name: activate, kind: serviceTask, args: { setRelationField: Status, value: 2, next: issue } } # APPROVED only on approve
+    - { name: cancel, kind: serviceTask, args: { setRelationField: Status, value: 5, next: end } } # CANCELLED only on reject
   ```
 
-- **A SINGLE-ACTION task (no following decision) → set the status right on the task.** There is no
-  branch and therefore no transient state to worry about, so the convenience form is correct:
+- **A SINGLE-ACTION task (no following decision) → set the status right on the task.** There is no branch and therefore no transient state to worry about, so the convenience form is correct:
 
   ```yaml
     - { name: issue, kind: userTask, args: { assignee: issuer, form: IssueInvoice, setRelationField: Status, value: 3, next: send } }
   ```
 
-  The same rule applies to `setField`: branch-then-set on a serviceTask when a decision follows; set
-  on the task only when nothing branches on its outcome.
+  The same rule applies to `setField`: branch-then-set on a serviceTask when a decision follows; set on the task only when nothing branches on its outcome.
 
-**Calling a custom (reusable) delegate: `delegate`.** For a service task whose work is real logic
-that cannot be modelled (call a number generator, post to an external system, run a computation),
-name a hand-written client `JavaDelegate` with `delegate: <fully.qualified.ClassName>` and pass it
-parameters with `fields: { <name>: <value>, ... }`:
+**Calling a custom (reusable) delegate: `delegate`.** For a service task whose work is real logic that cannot be modelled (call a number generator, post to an external system, run a computation), name a hand-written client `JavaDelegate` with `delegate: <fully.qualified.ClassName>` and pass it parameters with `fields: { <name>: <value>, ... }`:
 
 ```yaml
   # After Issue, stamp the document number. The delegate lives in THIS document's own project
@@ -382,39 +230,18 @@ parameters with `fields: { <name>: <value>, ... }`:
       next: send
 ```
 
-The delegate is bound via `flowable:class` (not the `${JavaTask}` dispatcher the `setField` /
-scaffolded-stub paths use), because only `flowable:class` lets Flowable inject the declared `fields`
-as delegate fields. The delegate's own **collaborators** come from the client bean container on both
-paths (a constructor or `@Inject` field over the project's `@Component`s) - but a delegate must never
-itself be a `@Component`: the engine creates it, so annotating it builds a second, fully-injected
-singleton that never runs. A `fields:` name must not collide with an injected member (the BPMN literal
-is applied last and wins). Contrast the three "custom code" service-task shapes: `setField` /
-`setRelationField` bind a **generated** delegate in the module-scoped events package (`gen.events.<module>`; the shorthand `gen.events.<ClassName>` in a `delegate:` always means THIS module's generated class); a **bare** serviceTask (no
-`delegate` / `call`) binds `custom.<Step>` and scaffolds a one-time stub under `custom/`; a
-`delegate` binds **your** named class and scaffolds nothing (you write it). **A delegate that touches
-an entity must live in that entity's project** and manage it through the generated
-`<Entity>Repository` (validations, events, i18n) — never the generic `Store`. Only truly
-entity-agnostic helpers (e.g. a number generator over its own repository) belong in a shared project
-and are called from the delegate (client Java compiles across all published projects). `delegate`
-cannot be combined with `setField` / `setRelationField` / `call`; `fields` values must be scalars.
-**Write `delegate:`, never `call:`.** `call:` is the legacy spelling: naming a Java class it is bound
-exactly like `delegate:`, and naming a TypeScript/JavaScript handler (`custom/x.ts`) it is deprecated
-and reported on every Generate. Leave an existing TypeScript `call:` as it is unless the developer
-says the Java delegate that replaces it exists - a `delegate:` naming a class nobody wrote fails the
-step at runtime.
+The delegate is bound via `flowable:class` (not the `${JavaTask}` dispatcher the `setField` / scaffolded-stub paths use), because only `flowable:class` lets Flowable inject the declared `fields` as delegate fields. The delegate's own **collaborators** come from the client bean container on both paths (a constructor or `@Inject` field over the project's `@Component`s) - but a delegate must never itself be a `@Component`: the engine creates it, so annotating it builds a second, fully-injected singleton that never runs. A `fields:` name must not collide with an injected member (the BPMN literal is applied last and wins). Contrast the three "custom code" service-task shapes: `setField` / `setRelationField` bind a **generated** delegate in the module-scoped events package (`gen.events.<module>`; the shorthand `gen.events.<ClassName>` in a `delegate:` always means THIS module's generated class); a **bare** serviceTask (no
+`delegate` / `call`) binds `custom.<Step>` and scaffolds a one-time stub under `custom/`; a `delegate` binds **your** named class and scaffolds nothing (you write it). **A delegate that touches an entity must live in that entity's project** and manage it through the generated `<Entity>Repository` (validations, events, i18n) — never the generic `Store`. Only truly entity-agnostic helpers (e.g. a number generator over its own repository) belong in a shared project and are called from the delegate (client Java compiles across all published projects). `delegate` cannot be combined with `setField` / `setRelationField` / `call`; `fields` values must be scalars. **Write `delegate:`, never `call:`.** `call:` is the legacy spelling: naming a Java class it is bound exactly like `delegate:`, and naming a TypeScript/JavaScript handler (`custom/x.ts`) it is deprecated and reported on every Generate. Leave an existing TypeScript `call:` as it is unless the developer
+says the Java delegate that replaces it exists - a `delegate:` naming a class nobody wrote fails the step at runtime.
 
-**Step resilience on a `delegate:` or a `notify:` step: `retry:`, `onError:`, `{error}` and declared
-step data.** A step that talks to something remote - provision a schema, register a client in an
-identity provider, call a partner API, send a mail - fails sometimes, and what happens then should be
-modeled, not left to the runtime's defaults. Both attributes apply to the two service-task shapes
-whose work is such a call: `delegate:` and `notify:`.
+**Step resilience on a `delegate:` or a `notify:` step: `retry:`, `onError:`, `{error}` and declared step data.** A step that talks to something remote - provision a schema, register a client in an identity provider, call a partner API, send a mail - fails sometimes, and what happens then should be modeled, not left to the runtime's defaults. Both attributes apply to the two service-task shapes whose work is such a call: `delegate:` and `notify:`.
 
 ```yaml
 processes:
   - name: TenantProvisioning
     trigger: { onCreate: TenantApplication }
     vars:
-      - { name: dbPassword, clearAfter: provisionApp }   # step data; cleared once provisionApp completes
+      - { name: dbPassword, clearAfter: provisionApp } # step data; cleared once provisionApp completes
     steps:
       - name: createSchema
         kind: serviceTask
@@ -432,48 +259,23 @@ processes:
           onError: recordFailure
           next: done
       - { name: recordFailure, kind: serviceTask, args: { setField: failureMessage, value: "{error}", next: markFailed } }
-      - { name: markFailed,    kind: serviceTask, args: { setRelationField: Status, value: Failed, next: end } }
+      - { name: markFailed, kind: serviceTask, args: { setRelationField: Status, value: Failed, next: end } }
       - { name: done, kind: end }
 ```
 
-- `retry: { count: <n>, every: <ISO-8601 duration> }` - re-attempt the failed step `count` further
-  times, spaced by `every` (same vocabulary as `timeout.after`). `count` must be an integer >= 1.
-  Absent -> today's behaviour (existing files generate byte-identically). `retry:` is for
-  **unexpected** failures: never make a delegate throw "not yet" to poll a state you expect to change -
-  every check becomes a failed job with an ERROR, and the budget spent on waiting leaves a real failure
-  no retries of its own. Poll with a timed `wait` instead (below).
-- `onError: <step | end>` - where the exhausted (or, with no `retry`, the first) failure routes,
-  validated like `next`/`then`. Route the main flow around the error steps with `next`, as with
-  decision branches. Absent -> the runtime's own incident, as today.
-- `{error}` - the failure message; a `setField` value of exactly `{error}` (the whole value) writes
-  it onto the record. Only resolvable on a step reachable from an `onError` route - nothing else
-  ever populates it.
-- `vars:` + `produces:`/`uses:` - declared step data: the delegate sets/reads the process variable
-  itself, the declaration is the contract, and an undeclared name in `produces`/`uses` is a parse
-  error. `clearAfter: <step>` removes the value once that serviceTask/userTask completes normally,
-  so a generated credential does not survive in the process history.
+- `retry: { count: <n>, every: <ISO-8601 duration> }` - re-attempt the failed step `count` further times, spaced by `every` (same vocabulary as `timeout.after`). `count` must be an integer >= 1. Absent -> today's behaviour (existing files generate byte-identically). `retry:` is for **unexpected** failures: never make a delegate throw "not yet" to poll a state you expect to change - every check becomes a failed job with an ERROR, and the budget spent on waiting leaves a real failure no retries of its own. Poll with a timed `wait` instead (below).
+- `onError: <step | end>` - where the exhausted (or, with no `retry`, the first) failure routes, validated like `next`/`then`. Route the main flow around the error steps with `next`, as with decision branches. Absent -> the runtime's own incident, as today.
+- `{error}` - the failure message; a `setField` value of exactly `{error}` (the whole value) writes it onto the record. Only resolvable on a step reachable from an `onError` route - nothing else ever populates it.
+- `vars:` + `produces:`/`uses:` - declared step data: the delegate sets/reads the process variable itself, the declaration is the contract, and an undeclared name in `produces`/`uses` is a parse error. `clearAfter: <step>` removes the value once that serviceTask/userTask completes normally, so a generated credential does not survive in the process history.
 
-**Where the two keys are refused, and what to author instead.** Every refusal is a parse error, so
-you never ship a declaration that silently never fires:
+**Where the two keys are refused, and what to author instead.** Every refusal is a parse error, so you never ship a declaration that silently never fires:
 
-- **A `setField` / `setRelationField` step.** A status write is refused by the model's own gates
-  (`checks:`, `lifecycle:`), and a gated one runs inside the transaction of the user action that
-  reached it precisely so its refusal reaches the person who acted. Routing that failure away would
-  take the message out of their hands, and re-attempting a deterministic refusal recovers nothing.
-- **A `call:` step or a bare service task** (no `delegate:`, no `notify:`). Not covered; bind the
-  handler with `delegate:` if it needs resilience.
-- **A fan-out send** (`notify:` carrying `forEach:`). A fan-out is fail-soft **per row** by
-  construction - one unreachable mailbox must not abort the rows after it, and re-attempting the
-  whole step would mail every recipient who already received the message a second time - so the step
-  never fails and neither key could fire. Observe the deliveries instead: `outcome: <string field>`
-  stamps `sent` / `failed: <reason>` per row, and `event: { onNotifyFailed: <Entity> }` is the axis a
-  reaction binds to.
+- **A `setField` / `setRelationField` step.** A status write is refused by the model's own gates (`checks:`, `lifecycle:`), and a gated one runs inside the transaction of the user action that reached it precisely so its refusal reaches the person who acted. Routing that failure away would take the message out of their hands, and re-attempting a deterministic refusal recovers nothing.
+- **A `call:` step or a bare service task** (no `delegate:`, no `notify:`). Not covered; bind the handler with `delegate:` if it needs resilience.
+- **A fan-out send** (`notify:` carrying `forEach:`). A fan-out is fail-soft **per row** by construction - one unreachable mailbox must not abort the rows after it, and re-attempting the whole step would mail every recipient who already received the message a second time - so the step never fails and neither key could fire. Observe the deliveries instead: `outcome: <string field>` stamps `sent` / `failed: <reason>` per row, and `event: { onNotifyFailed: <Entity> }` is the axis a reaction binds to.
 - A non-`serviceTask` kind at all: `retry:`/`onError:` are serviceTask arguments.
 
-**Waiting for a data event: `wait`.** A `wait` step **parks the process** until an entity lifecycle
-event resumes it - a support case waiting for the requester's reply, a dunning flow waiting for a
-payment, an order flow waiting for its goods receipt. Never model this as a user task looping back to
-itself; use a `wait`:
+**Waiting for a data event: `wait`.** A `wait` step **parks the process** until an entity lifecycle event resumes it - a support case waiting for the requester's reply, a dunning flow waiting for a payment, an order flow waiting for its goods receipt. Never model this as a user task looping back to itself; use a `wait`:
 
 ```yaml
 processes:
@@ -482,28 +284,16 @@ processes:
     steps:
       - { name: requestInfo, kind: serviceTask, args: { setRelationField: Status, value: 4, next: awaitReply } }
       # Park until a NON-internal CaseMessage is created for THIS case, then continue at `work`.
-      - { name: awaitReply,  kind: wait, args: { onCreate: CaseMessage, via: case, when: "internal == 0", next: work } }
-      - { name: work,        kind: userTask, args: { assignee: agent, form: WorkCase } }
+      - { name: awaitReply, kind: wait, args: { onCreate: CaseMessage, via: case, when: "internal == 0", next: work } }
+      - { name: work, kind: userTask, args: { assignee: agent, form: WorkCase } }
 ```
 
-- `onCreate` / `onUpdate` / `onTransition: <Entity>` (exactly one) - the entity event that resumes
-  the wait; the entity must be declared in this model. `onDelete` is not allowed - there is no record
-  left to correlate through. Use **`onTransition`** to resume on a STATUS change: a workflow setter or
-  a `transitions:` button publishes only `-transitioned`, so a wait bound to `onUpdate` never wakes for
-  one and the instance parks forever (`abortOn:` binds that same channel, so before this a transition
-  could kill a parked instance but never resume one).
-- `via: <relation>` - when the event entity is NOT the trigger entity: the to-one relation of the
-  **event** entity that walks to the trigger entity (here `CaseMessage.case`). Omit it when the event
-  entity IS the trigger entity itself; required otherwise. Same-model relations only.
-- `when:` - optional guard over the **event record** (`field == literal` / `!=`), so e.g. an internal
-  note does not resume the wait.
-- The process must have a `trigger:` entity - the instance THIS process stamped on that record is how
-  the resuming event finds the parked instance. No parked instance (or a guard miss) is simply a no-op.
+- `onCreate` / `onUpdate` / `onTransition: <Entity>` (exactly one) - the entity event that resumes the wait; the entity must be declared in this model. `onDelete` is not allowed - there is no record left to correlate through. Use **`onTransition`** to resume on a STATUS change: a workflow setter or a `transitions:` button publishes only `-transitioned`, so a wait bound to `onUpdate` never wakes for one and the instance parks forever (`abortOn:` binds that same channel, so before this a transition could kill a parked instance but never resume one).
+- `via: <relation>` - when the event entity is NOT the trigger entity: the to-one relation of the **event** entity that walks to the trigger entity (here `CaseMessage.case`). Omit it when the event entity IS the trigger entity itself; required otherwise. Same-model relations only.
+- `when:` - optional guard over the **event record** (`field == literal` / `!=`), so e.g. an internal note does not resume the wait.
+- The process must have a `trigger:` entity - the instance THIS process stamped on that record is how the resuming event finds the parked instance. No parked instance (or a guard miss) is simply a no-op.
 
-**Waiting for a time: a timed `wait`.** `after: <ISO-8601 duration>` (`PT10S`, `PT5M`, `P1D`, longer
-than zero) parks the instance for that long, then continues at `next`. It is the pause of a **polling
-loop** - a check reads the state once, a decision routes on it, and an expected "not yet" pauses and
-checks again:
+**Waiting for a time: a timed `wait`.** `after: <ISO-8601 duration>` (`PT10S`, `PT5M`, `P1D`, longer than zero) parks the instance for that long, then continues at `next`. It is the pause of a **polling loop** - a check reads the state once, a decision routes on it, and an expected "not yet" pauses and checks again:
 
 ```yaml
     vars:
@@ -511,21 +301,15 @@ checks again:
     steps:
       # reads the remote state once: produces exportState = RUNNING | DONE; throws only on a real failure
       - { name: checkExport, kind: serviceTask, args: { delegate: custom.CheckExportTask, produces: [exportState], retry: { count: 3, every: PT30S }, onError: recordFailure, next: exportDone } }
-      - { name: exportDone,  kind: decision,    args: { if: "exportState == 'DONE'", then: publish, else: pause } }
-      - { name: pause,       kind: wait,        args: { after: PT10S, next: checkExport } }
+      - { name: exportDone, kind: decision, args: { if: "exportState == 'DONE'", then: publish, else: pause } }
+      - { name: pause, kind: wait, args: { after: PT10S, next: checkExport } }
 ```
 
-- A wait declares EITHER `after:` OR exactly one entity event - never both, and a timed wait takes no
-  `via:` / `when:`. It needs no `trigger:` entity: no record resumes it.
-- How long to keep polling is the check's decision (it can count its own attempts) - there is no loop
-  budget construct; the check's own `retry:` stays for its real failures.
-- While parked, the instance's current step is the wait; aborting or cancelling the instance cancels
-  its timer, as for a parked event wait.
+- A wait declares EITHER `after:` OR exactly one entity event - never both, and a timed wait takes no `via:` / `when:`. It needs no `trigger:` entity: no record resumes it.
+- How long to keep polling is the check's decision (it can count its own attempts) - there is no loop budget construct; the check's own `retry:` stays for its real failures.
+- While parked, the instance's current step is the wait; aborting or cancelling the instance cancels its timer, as for a parked event wait.
 
-**Boundary timers on a user task: `timeout:` and `expire:`.** Generated flows can react to time
-passing while a task sits in the Inbox. Both are optional attributes of a `userTask`'s args, and both
-route `then` to a declared step or `end` exactly like a decision branch (route the main flow around
-the branch steps with `next`, as with decision branches):
+**Boundary timers on a user task: `timeout:` and `expire:`.** Generated flows can react to time passing while a task sits in the Inbox. Both are optional attributes of a `userTask`'s args, and both route `then` to a declared step or `end` exactly like a decision branch (route the main flow around the branch steps with `next`, as with decision branches):
 
 ```yaml
 steps:
@@ -534,28 +318,19 @@ steps:
     args:
       assignee: approver
       form: ApproveQuotation
-      timeout: { after: P3D, then: remind }          # non-cancelling: the task STAYS, remind runs alongside
-      expire:  { until: validUntil, then: markExpired }  # cancelling: the task is WITHDRAWN, flow continues at then
+      timeout: { after: P3D, then: remind } # non-cancelling: the task STAYS, remind runs alongside
+      expire: { until: validUntil, then: markExpired } # cancelling: the task is WITHDRAWN, flow continues at then
       next: done
-  - { name: remind,      kind: serviceTask, args: { next: end } }                                # e.g. a notification hook
+  - { name: remind, kind: serviceTask, args: { next: end } } # e.g. a notification hook
   - { name: markExpired, kind: serviceTask, args: { setRelationField: Status, value: 6, next: end } }
-  - { name: done,        kind: end }
+  - { name: done, kind: end }
 ```
 
-- `timeout: { after: <ISO-8601 duration>, then: <step> }` - a **non-cancelling** reminder/escalation
-  (SLA): after the duration (`PT4H`, `P3D`) the `then` branch runs while the task stays claimable.
-- `expire: { until: <field>, then: <step> }` - a **cancelling**, date-driven expiry: `until` names a
-  `date`/`timestamp` field of the trigger entity (e.g. a quotation's `validUntil`); when that moment
-  passes, the task is withdrawn and the flow continues at `then`. The field is re-read when the task
-  is entered, so editing the date mid-flow moves the timer. A `date` field expires at the end of its
-  day (the field names the last valid day); a `null` date never expires.
-- Use `timeout` for "remind/escalate if not handled in N days" and `expire` for "this offer/request
-  is only valid until a date on the record".
+- `timeout: { after: <ISO-8601 duration>, then: <step> }` - a **non-cancelling** reminder/escalation (SLA): after the duration (`PT4H`, `P3D`) the `then` branch runs while the task stays claimable.
+- `expire: { until: <field>, then: <step> }` - a **cancelling**, date-driven expiry: `until` names a `date`/`timestamp` field of the trigger entity (e.g. a quotation's `validUntil`); when that moment passes, the task is withdrawn and the flow continues at `then`. The field is re-read when the task is entered, so editing the date mid-flow moves the timer. A `date` field expires at the end of its day (the field names the last valid day); a `null` date never expires.
+- Use `timeout` for "remind/escalate if not handled in N days" and `expire` for "this offer/request is only valid until a date on the record".
 
-**A user task the outside world can overtake: `endOn:`.** An approval is often not the only way a
-matter gets decided: the requester withdraws the request, or it is decided in another system and the
-record is updated from there. `endOn:` lists the entity events that END the waiting task, each with
-the step the flow continues at - the task leaves every Inbox, nobody completes it:
+**A user task the outside world can overtake: `endOn:`.** An approval is often not the only way a matter gets decided: the requester withdraws the request, or it is decided in another system and the record is updated from there. `endOn:` lists the entity events that END the waiting task, each with the step the flow continues at - the task leaves every Inbox, nobody completes it:
 
 ```yaml
 steps:
@@ -569,71 +344,43 @@ steps:
         - { onCreate: RequestNote, via: request, when: "Kind == DECISION", next: end }
       next: approved
   - { name: closeRequest, kind: serviceTask, args: { setRelationField: Status, value: CLOSED, next: end } }
-  - { name: approved,     kind: serviceTask, args: { setRelationField: Status, value: APPROVED, next: end } }
+  - { name: approved, kind: serviceTask, args: { setRelationField: Status, value: APPROVED, next: end } }
 ```
 
-- Each entry names exactly one of `onCreate` / `onUpdate` / `onTransition` - the `wait` step's
-  vocabulary, with its `via:` rule: the event entity's to-one to the trigger entity, required when
-  they differ, not allowed when the event entity IS the trigger entity. `onDelete` is not an
-  `endOn` event - a deleted record already cancels its process (`whenDeleted`).
-- A status written by a `transitions:` button or a workflow step is announced on `onTransition`,
-  not `onUpdate` - bind the channel that actually carries the change you mean.
-- `when` takes what a trigger's `when` takes (one comparison or a list, a status name resolving to
-  its seed). An `onUpdate` entry MUST carry a `when`: without one any save of the record, the
-  approver's own edit included, would end the task.
-- `next` is a declared step or `end`, routed like a decision branch - route the main flow around
-  the branch steps with `next`. The process needs a trigger entity.
-- Only a WAITING task is ended: an event from before the task was entered, or after it was
-  completed, does nothing. When the record may already be in the ending state as the task is
-  reached, put a `decision` on that state before the task.
-- Use `endOn` for "this approval can be overtaken by an event on the record"; use `abortOn` when
-  the whole flow must stop, and `expire` when a date on the record ends the task.
+- Each entry names exactly one of `onCreate` / `onUpdate` / `onTransition` - the `wait` step's vocabulary, with its `via:` rule: the event entity's to-one to the trigger entity, required when they differ, not allowed when the event entity IS the trigger entity. `onDelete` is not an `endOn` event - a deleted record already cancels its process (`whenDeleted`).
+- A status written by a `transitions:` button or a workflow step is announced on `onTransition`, not `onUpdate` - bind the channel that actually carries the change you mean.
+- `when` takes what a trigger's `when` takes (one comparison or a list, a status name resolving to its seed). An `onUpdate` entry MUST carry a `when`: without one any save of the record, the approver's own edit included, would end the task.
+- `next` is a declared step or `end`, routed like a decision branch - route the main flow around the branch steps with `next`. The process needs a trigger entity.
+- Only a WAITING task is ended: an event from before the task was entered, or after it was completed, does nothing. When the record may already be in the ending state as the task is reached, put a `decision` on that state before the task.
+- Use `endOn` for "this approval can be overtaken by an event on the record"; use `abortOn` when the whole flow must stop, and `expire` when a date on the record ends the task.
 
-**Aborting the flow when the document is voided/cancelled: `abortOn`.** A process-level attribute:
-when the trigger entity transitions into one of the listed statuses, the whole in-flight instance is
-cancelled - its pending user tasks, parked waits and armed timers all stop. This closes the
-orphaned-Inbox-task hole: without it, voiding a document whose create-time flow is still running
-leaves its confirm task sitting in the Inbox forever.
+**Aborting the flow when the document is voided/cancelled: `abortOn`.** A process-level attribute: when the trigger entity transitions into one of the listed statuses, the whole in-flight instance is cancelled - its pending user tasks, parked waits and armed timers all stop. This closes the orphaned-Inbox-task hole: without it, voiding a document whose create-time flow is still running leaves its confirm task sitting in the Inbox forever.
 
 ```yaml
 processes:
   - name: OrderApproval
     trigger: { onCreate: SalesOrder }
-    abortOn: { status: [4, 5], then: markVoid }   # a -transitioned into CANCELLED/REJECTED kills the flow
+    abortOn: { status: [4, 5], then: markVoid } # a -transitioned into CANCELLED/REJECTED kills the flow
     steps:
       - { name: confirm, kind: userTask, args: { assignee: manager, form: ConfirmOrder, next: done } }
-      - { name: markVoid, kind: serviceTask, args: { setRelationField: Status, value: 8 } }   # abort-only cleanup
+      - { name: markVoid, kind: serviceTask, args: { setRelationField: Status, value: 8 } } # abort-only cleanup
       - { name: done, kind: end }
 ```
 
-- `status:` - an EntityStatus seed id, or a list of ids, of the **trigger entity** (which must
-  declare a `function: EntityStatus` relation). Any `-transitioned` into one of them aborts.
-- `then:` - optional. Omitted or `end` = terminate the instance immediately. A declared
-  `serviceTask` (a `setField`/`setRelationField` cleanup) runs on the abort path before terminating;
-  that step is **abort-only** - route the main flow around it (`next:`) so nothing else reaches it.
+- `status:` - an EntityStatus seed id, or a list of ids, of the **trigger entity** (which must declare a `function: EntityStatus` relation). Any `-transitioned` into one of them aborts.
+- `then:` - optional. Omitted or `end` = terminate the instance immediately. A declared `serviceTask` (a `setField`/`setRelationField` cleanup) runs on the abort path before terminating; that step is **abort-only** - route the main flow around it (`next:`) so nothing else reaches it.
 - Correlation rides this process's own stamp in `ProcessIds`, like `wait` - fail-soft (nothing parked = no-op).
 
-Use `abortOn` whenever a document has a manual `transitions:` void/cancel AND a create-time process:
-the transition and the abort together retire the record cleanly. A cancelling `expire:` timer that
-needs a guard ("only expire if still SENT") is the same shape - prefer `abortOn` over a hand-written
-guard once the status set is known.
+Use `abortOn` whenever a document has a manual `transitions:` void/cancel AND a create-time process: the transition and the abort together retire the record cleanly. A cancelling `expire:` timer that needs a guard ("only expire if still SENT") is the same shape - prefer `abortOn` over a hand-written guard once the status set is known.
 
-**When the document itself is deleted: `whenDeleted`.** A delete is the other way a row leaves a
-running flow, and it needs no `abortOn` and no status: every entity-triggered process gets a
-`-deleted` listener that cancels its own still-running instance the moment the row is gone - a
-task over a deleted row would open an empty form and could still be completed, driving the flow
-over nothing. The intent chooses between the two safe outcomes:
+**When the document itself is deleted: `whenDeleted`.** A delete is the other way a row leaves a running flow, and it needs no `abortOn` and no status: every entity-triggered process gets a `-deleted` listener that cancels its own still-running instance the moment the row is gone - a task over a deleted row would open an empty form and could still be completed, driving the flow over nothing. The intent chooses between the two safe outcomes:
 
 ```yaml
 processes:
   - name: OrderApproval
     trigger: { onCreate: SalesOrder }
-    whenDeleted: refuse      # abort (default) | refuse
+    whenDeleted: refuse # abort (default) | refuse
 ```
 
-- `abort` (the default, no key needed) - the delete goes through and the instance is cancelled,
-  pending tasks, parked waits and armed timers with it.
-- `refuse` - the REST delete answers 409 ("still in its Order Approval flow - complete or cancel it
-  before deleting") while the instance runs; the record can be deleted once the flow has ended or
-  was aborted. A repository-level delete (a cascade, a reaction) still reaches the row, so the
-  cancelling listener is generated in both modes - no task may point at a deleted row either way.
+- `abort` (the default, no key needed) - the delete goes through and the instance is cancelled, pending tasks, parked waits and armed timers with it.
+- `refuse` - the REST delete answers 409 ("still in its Order Approval flow - complete or cancel it before deleting") while the instance runs; the record can be deleted once the flow has ended or was aborted. A repository-level delete (a cascade, a reaction) still reaches the row, so the cancelling listener is generated in both modes - no task may point at a deleted row either way.

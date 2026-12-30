@@ -2,66 +2,27 @@
 
 # Reports and dashboard tiles
 
-- `ageing(<date field>, [30, 60, 90])` (a report **dimension**) - **the receivables-ageing bucket**: groups rows by how
-  long ago the date fell, yielding `0-30` / `31-60` / `61-90` / `90+` (a null date becomes `n/a`).
-  `dimensions: ["ageing(due, [30, 60, 90])"]` with `measures: ["sum(balance)"]` is the standard receivables report.
-  The field may be an own `date`/`timestamp` or a one-hop `relation.field`; thresholds must ascend and be positive.
-  Prefer equal-digit thresholds - the bucket is a text label and sorts lexicographically.
+- `ageing(<date field>, [30, 60, 90])` (a report **dimension**) - **the receivables-ageing bucket**: groups rows by how long ago the date fell, yielding `0-30` / `31-60` / `61-90` / `90+` (a null date becomes `n/a`). `dimensions: ["ageing(due, [30, 60, 90])"]` with `measures: ["sum(balance)"]` is the standard receivables report. The field may be an own `date`/`timestamp` or a one-hop `relation.field`; thresholds must ascend and be positive. Prefer equal-digit thresholds - the bucket is a text label and sorts lexicographically.
 
-- `orderBy:` (on a report) - **the order of the report's rows**: `orderBy: [{ field: "sum(quantity)", dir: desc }]`
-  names one of the report's own `dimensions` / `measures` exactly as written, `dir` is `asc` (the default) or `desc`,
-  and `orderBy: product.name` is the one-term shorthand. A dashboard `kind: list` tile takes the FIRST rows, so a
-  "top 5" tile needs a descending `orderBy` over its measure. Absent, a report with a `month(x)` / `year(x)` dimension
-  is chronological (ascending); any other report comes back in no particular order - give a document list (overdue
-  invoices, open orders) `orderBy` over its date and a by-product list `orderBy` over the name. Not on
-  `kind: statement` / `kind: ledger`, which carry their own order.
+- `orderBy:` (on a report) - **the order of the report's rows**: `orderBy: [{ field: "sum(quantity)", dir: desc }]` names one of the report's own `dimensions` / `measures` exactly as written, `dir` is `asc` (the default) or `desc`, and `orderBy: product.name` is the one-term shorthand. A dashboard `kind: list` tile takes the FIRST rows, so a "top 5" tile needs a descending `orderBy` over its measure. Absent, a report with a `month(x)` / `year(x)` dimension is chronological (ascending); any other report comes back in no particular order - give a document list (overdue invoices, open orders) `orderBy` over its date and a by-product list `orderBy` over the name. Not on `kind: statement` / `kind: ledger`, which carry their own order.
 
-- relative moments in a report `filter:` - **a period without a parameter**: `CURRENT_DATE`, the period starts
-  `START_OF_YEAR` / `START_OF_QUARTER` / `START_OF_MONTH`, each optionally with signed ISO-8601 date periods
-  (applied left to right: `START_OF_MONTH+P1M-P1D` is the last day of this month) -
-  `filter: "issuedOn >= START_OF_YEAR"` (year to date), `"issuedOn >= CURRENT_DATE-P30D"` (the last 30 days),
-  `"issuedOn >= START_OF_YEAR-P1Y and issuedOn < START_OF_YEAR"` (last year). Years, months, weeks and days only
-  (`PT1H` is refused). Say the period in the report's label or description ("Sales by product, year to date") -
-  the rows do not show it.
+- relative moments in a report `filter:` - **a period without a parameter**: `CURRENT_DATE`, the period starts `START_OF_YEAR` / `START_OF_QUARTER` / `START_OF_MONTH`, each optionally with signed ISO-8601 date periods (applied left to right: `START_OF_MONTH+P1M-P1D` is the last day of this month) - `filter: "issuedOn >= START_OF_YEAR"` (year to date), `"issuedOn >= CURRENT_DATE-P30D"` (the last 30 days), `"issuedOn >= START_OF_YEAR-P1Y and issuedOn < START_OF_YEAR"` (last year). Years, months, weeks and days only (`PT1H` is refused). Say the period in the report's label or description ("Sales by product, year to date") - the rows do not show it.
 
-- `aging:` (on a report) - **aged receivables / payables**: one row per dimension (the counterparty), one
-  COLUMN per bucket of days past due, summing each open document's open amount as of a report date:
-  `aging: { due: due, amount: "total - paid", buckets: [30, 60, 90], date: issuedOn }` yields `Not Yet Due` /
-  `Overdue 1-30` / `Overdue 31-60` / `Overdue 61-90` / `Overdue 90+` and the `Open Amount` they add up to. A document
-  due ON or after the as-of date (or with no due date) is `Not Yet Due` - the day it falls due it is not late yet;
-  `Overdue 1-30` starts the day after, and a document 31 days past due is `Overdue 31-60`.
-  `amount` is a numeric field or numeric fields joined by `+`/`-` (a missing value reads as 0); fully settled documents
-  drop out. The report declares the date parameter `asOf` itself (rename it with `asOf: <name>`), defaulting to the day
-  the report is run - do not declare it under `parameters:`. The optional `date` (the document date) leaves out
+- `aging:` (on a report) - **aged receivables / payables**: one row per dimension (the counterparty), one COLUMN per bucket of days past due, summing each open document's open amount as of a report date: `aging: { due: due, amount: "total - paid", buckets: [30, 60, 90], date: issuedOn }` yields `Not Yet Due` / `Overdue 1-30` / `Overdue 31-60` / `Overdue 61-90` / `Overdue 90+` and the `Open Amount` they add up to. A document due ON or after the as-of date (or with no due date) is `Not Yet Due` - the day it falls due it is not late yet; `Overdue 1-30` starts the day after, and a document 31 days past due is `Overdue 31-60`. `amount` is a numeric field or numeric fields joined by `+`/`-` (a missing value reads as 0); fully settled documents drop out. The report declares the date parameter `asOf` itself (rename it with `asOf: <name>`), defaulting to the day the report is run - do not declare it under `parameters:`. The optional `date` (the document date) leaves out
   documents issued after the as-of date. Prefer this over the `ageing(...)` dimension for an AR/AP ageing report.
 
-- `union:` (on a report, in place of `source:`) - **several entities read as one source**: each member maps its own
-  fields onto the same logical columns - `source` (the member's entity name, always there), `counterparty` (a to-one
-  relation; every member's must point at the same entity), `date`, `due` (date/timestamp fields) and `amount` (the
-  member's SIGNED amount, same grammar as `aging.amount`, with an optional leading sign: `"-total"`) - plus an optional
-  `filter:` over the member's own fields, and `model:` for a member of a `uses:` model (own fields only). Map
-  `counterparty`/`date`/`due` on every member or on none. The report's `dimensions`, `measures`, `parameters` and
-  `filter` then name those logical columns, and each member keeps its own lifecycle scope (a draft is excluded per
-  member). With `aging:` the members supply due, amount and date, so the block carries only `buckets` (and `asOf`):
+- `union:` (on a report, in place of `source:`) - **several entities read as one source**: each member maps its own fields onto the same logical columns - `source` (the member's entity name, always there), `counterparty` (a to-one relation; every member's must point at the same entity), `date`, `due` (date/timestamp fields) and `amount` (the member's SIGNED amount, same grammar as `aging.amount`, with an optional leading sign: `"-total"`) - plus an optional `filter:` over the member's own fields, and `model:` for a member of a `uses:` model (own fields only). Map `counterparty`/`date`/`due` on every member or on none. The report's `dimensions`, `measures`, `parameters` and `filter` then name those logical columns, and each member keeps its own lifecycle scope (a draft is excluded per member). With `aging:` the members supply due, amount and date, so the block carries only `buckets` (and `asOf`):
   ```yaml
   - name: AgedReceivables
     union:
       - { source: SalesInvoice, counterparty: customer, date: date, due: due, amount: "payable - paid" }
-      - { source: CreditNote,   counterparty: customer, date: date, due: date, amount: "allocated - total" }
+      - { source: CreditNote, counterparty: customer, date: date, due: date, amount: "allocated - total" }
       - { source: OpeningBalance, counterparty: customer, date: documentDate, due: dueDate,
           amount: "debit - credit", filter: "customer IS NOT NULL" }
     dimensions: [counterparty]
     aging: { buckets: [30, 60, 90] }
   ```
-  Also for a netted total: revenue = `{ source: Invoice, date: date, amount: total }` + `{ source: CreditNote, date:
-  date, amount: "-total" }` with `dimensions: [source]`, `measures: ["sum(amount)"]`. `kind: balance`,
-  `statement` and `ledger` take it for an opening-balance register - see below.
-  Under `kind: balance` or `statement` the members map `debit:`/`credit:` (numeric fields, `+`/`-` allowed) instead of
-  `amount:`, and every member maps `date:`; the report's own `date`/`debit`/`credit` are left out. A register keyed by
-  fiscal year uses `date: "startOfYear(year)"` (an integer field) so its rows open the books on 1 January; add `opening: true` to that member so a window starting on 1 January reads
-  its rows in the Opening columns (without it they are period turnover on that day). Pass the
-  account through as `columns: { account: account }`, then `dimensions: [account.code]` (a `kind: ledger` account card names
-  it as `account: account` instead, and every member needs a primary key):
+  Also for a netted total: revenue = `{ source: Invoice, date: date, amount: total }` + `{ source: CreditNote, date: date, amount: "-total" }` with `dimensions: [source]`, `measures: ["sum(amount)"]`. `kind: balance`, `statement` and `ledger` take it for an opening-balance register - see below. Under `kind: balance` or `statement` the members map `debit:`/`credit:` (numeric fields, `+`/`-` allowed) instead of `amount:`, and every member maps `date:`; the report's own `date`/`debit`/`credit` are left out. A register keyed by fiscal year uses `date: "startOfYear(year)"` (an integer field) so its rows open the books on 1 January; add `opening: true` to that member so a window starting on 1 January reads its rows in the Opening columns (without it they are period turnover on that day). Pass the account through as `columns: { account: account }`, then `dimensions: [account.code]` (a `kind: ledger` account card names it as `account: account` instead, and every member needs a primary key):
   ```yaml
   - name: TrialBalance
     kind: balance
@@ -70,14 +31,7 @@
       - { source: OpeningBalance, date: "startOfYear(year)", opening: true, debit: debit, credit: credit, columns: { account: account } }
     dimensions: [account.code]
   ```
-  Add `correspondence: account.code` to that balance for the general ledger over both: the posted lines split over the
-  counter-accounts of their entry, the register's rows (no entry, so no counter-account) stay whole in the row with an
-  empty counter-account, and each account's rows add up to the trial balance. Exactly one member, of this model, must
-  take its `date:` off its journal entry and every member needs a primary key. `cashAccounts:` is refused over a union.
-  A member's `counterparty` may be one hop away (`counterparty: SalesInvoice.Customer` on an allocation row), and
-  `columns: { currency: Currency }` passes further to-one columns through (mapped by every member or none, same
-  target entity), read like `counterparty` - e.g. `dimensions: [counterparty.name, currency.code]`. An aging AS OF a
-  past date nets the payments as dated negative members instead of reading the live balance:
+  Add `correspondence: account.code` to that balance for the general ledger over both: the posted lines split over the counter-accounts of their entry, the register's rows (no entry, so no counter-account) stay whole in the row with an empty counter-account, and each account's rows add up to the trial balance. Exactly one member, of this model, must take its `date:` off its journal entry and every member needs a primary key. `cashAccounts:` is refused over a union. A member's `counterparty` may be one hop away (`counterparty: SalesInvoice.Customer` on an allocation row), and `columns: { currency: Currency }` passes further to-one columns through (mapped by every member or none, same target entity), read like `counterparty` - e.g. `dimensions: [counterparty.name, currency.code]`. An aging AS OF a past date nets the payments as dated negative members instead of reading the live balance:
   ```yaml
   - name: AgedReceivables
     union:
@@ -88,10 +42,7 @@
     dimensions: [counterparty.name, currency.code]
     aging: { buckets: [30, 60, 90] }
   ```
-  A `columns:` entry may also name a FIELD (own, or one hop: `number: JournalEntry.number`); a member that does not
-  map it reads it as empty, and the members that map it must map the same type. A `kind: ledger` account card over
-  the lines and the register shows its document columns this way, and takes `correspondence:` (the counter-accounts,
-  empty on a register row) when exactly one member's `date:` hangs off its journal entry:
+  A `columns:` entry may also name a FIELD (own, or one hop: `number: JournalEntry.number`); a member that does not map it reads it as empty, and the members that map it must map the same type. A `kind: ledger` account card over the lines and the register shows its document columns this way, and takes `correspondence:` (the counter-accounts, empty on a register row) when exactly one member's `date:` hangs off its journal entry:
   ```yaml
   - name: AccountAnalysis
     kind: ledger
@@ -105,22 +56,10 @@
     correspondence: account.number
   ```
 
-- `having:` (on an aggregating report) - **keep only the groups an aggregate condition holds for** (SQL HAVING):
-  comparisons over `count(*)` / `sum(x)` / `avg(x)` / `min(x)` / `max(x)` joined by `AND`/`OR`, e.g. duplicate
-  supplier numbers per supplier and year: `dimensions: [Supplier, "year(date)", supplierNumber]`,
-  `measures: ["count(*)"]`, `having: "count(*) > 1"`. A plain field outside an aggregate call is refused - a row
-  condition belongs in `filter:`. Not with a ledger `kind:`.
+- `having:` (on an aggregating report) - **keep only the groups an aggregate condition holds for** (SQL HAVING): comparisons over `count(*)` / `sum(x)` / `avg(x)` / `min(x)` / `max(x)` joined by `AND`/`OR`, e.g. duplicate supplier numbers per supplier and year: `dimensions: [Supplier, "year(date)", supplierNumber]`, `measures: ["count(*)"]`, `having: "count(*) > 1"`. A plain field outside an aggregate call is refused - a row condition belongs in `filter:`. Not with a ledger `kind:`.
 
-- `notExists:` (on a report) - **keep only the source rows no row of another entity matches** (an anti-join), for
-  integrity checks before a period close: `notExists: { entity: JournalEntry, model: journal, match: { SalesInvoice: id } }`
-  lists the invoices no journal entry points back at. `match` maps a target property (a field, or a to-one compared by
-  its key) to the source's own field / to-one or a one-hop `Relation.field`; `model:` names a `uses:` model owning the
-  target; `between: { start: startDate, end: endDate, value: date }` requires the target's period (an empty bound is
-  open-ended, both inclusive) to cover the source date - e.g. entries outside every fiscal year of their company:
-  `notExists: { entity: FiscalYear, match: { Company: Company }, between: { start: startDate, end: endDate, value: date } }`;
-  `filter:` narrows the target's own rows (`filter: "reversed = false"`). A source row whose match value is empty is
-  listed. Combines with `having:`; not with `union:` or a ledger `kind:`. The source fields it compares count as read
-  by the report: one with `visibleTo:` is warned about, one with `tools: false` keeps the report from being a tool.
+- `notExists:` (on a report) - **keep only the source rows no row of another entity matches** (an anti-join), for integrity checks before a period close: `notExists: { entity: JournalEntry, model: journal, match: { SalesInvoice: id } }` lists the invoices no journal entry points back at. `match` maps a target property (a field, or a to-one compared by its key) to the source's own field / to-one or a one-hop `Relation.field`; `model:` names a `uses:` model owning the target; `between: { start: startDate, end: endDate, value: date }` requires the target's period (an empty bound is open-ended, both inclusive) to cover the source date - e.g. entries outside every fiscal year of their company: `notExists: { entity: FiscalYear, match: { Company: Company }, between: { start: startDate, end: endDate, value: date } }`; `filter:` narrows the target's own rows (`filter: "reversed = false"`). A source row whose match value is empty is
+  listed. Combines with `having:`; not with `union:` or a ledger `kind:`. The source fields it compares count as read by the report: one with `visibleTo:` is warned about, one with `tools: false` keeps the report from being a tool.
 
 ### reports - read-only aggregations
 
@@ -130,28 +69,21 @@
 reports:
   - name: LoansByMember
     source: Loan
-    dimensions: [member]                 # field, relation, or one-hop relation.field
-    measures: ["count(*)"]               # count(*) / sum(x) / avg(x) / min(x) / max(x)
+    dimensions: [member] # field, relation, or one-hop relation.field
+    measures: ["count(*)"] # count(*) / sum(x) / avg(x) / min(x) / max(x)
     filter: "dueOn <= CURRENT_DATE"
 ```
 
-A measure's column is captioned from its expression ("Count", "Sum Residual"). To caption it otherwise,
-write the measure as an object: `measures: [{ of: "count(*)", label: Lines }, "sum(total)"]`. The label is
-the column header (the en default of the report catalog entry); the row key and the catalog key stay
-derived from the expression, so an existing translation keeps working.
+A measure's column is captioned from its expression ("Count", "Sum Residual"). To caption it otherwise, write the measure as an object: `measures: [{ of: "count(*)", label: Lines }, "sum(total)"]`. The label is the column header (the en default of the report catalog entry); the row key and the catalog key stay derived from the expression, so an existing translation keeps working.
 
 **Rules:** `source` is a declared entity. A bare to-one relation dimension shows the target's label,
 
 A dimension may bucket a date for aggregation: `month(field)` (a sortable YYYYMM integer, e.g.
-202607) or `year(field)` — e.g. `dimensions: ["month(date)"]` with `measures: ["sum(total)", "sum(vat)"]`
-for monthly income/VAT. (Uses standard-SQL `EXTRACT` — H2/PostgreSQL; not SQL Server.)
-`relation.field` joins to a related field, `field` is a plain column.
+202607) or `year(field)` — e.g. `dimensions: ["month(date)"]` with `measures: ["sum(total)", "sum(vat)"]` for monthly income/VAT. (Uses standard-SQL `EXTRACT` — H2/PostgreSQL; not SQL Server.) `relation.field` joins to a related field, `field` is a plain column.
 
 #### reports[].parameters - user-set inputs
 
-**Use when:** the report is read for a period, a threshold or a name the user chooses - a from/to date
-range, "invoices over 1000", a customer search. Without them the only way to narrow a report is the
-per-column filter panel, which can only reach the columns the report already shows.
+**Use when:** the report is read for a period, a threshold or a name the user chooses - a from/to date range, "invoices over 1000", a customer search. Without them the only way to narrow a report is the per-column filter panel, which can only reach the columns the report already shows.
 
 Each parameter is rendered as an input above the report and bound into the query's `WHERE`:
 
@@ -162,35 +94,27 @@ reports:
     dimensions: [date, Customer.name]
     measures: ["sum(total)"]
     parameters:
-      - { name: fromDate, target: date, op: ge }                        # From picker
-      - { name: toDate, target: date, op: le }                          # To picker
-      - { name: minTotal, target: total, op: ge, initial: "0" }         # amount threshold
-      - { name: customer, target: Customer.name, op: like }             # name search
+      - { name: fromDate, target: date, op: ge } # From picker
+      - { name: toDate, target: date, op: le } # To picker
+      - { name: minTotal, target: total, op: ge, initial: "0" } # amount threshold
+      - { name: customer, target: Customer.name, op: like } # name search
 ```
 
-`target` is the filtered field - a field of the source or a one-hop `relation.field` path, which joins
-exactly like a dimension, so a parameter may filter by a field the report does not display. `op` is
-`ge` | `le` | `eq` | `like`. `initial` is the value bound when the user leaves the input empty, i.e.
-what the report shows before anyone touches it.
+`target` is the filtered field - a field of the source or a one-hop `relation.field` path, which joins exactly like a dimension, so a parameter may filter by a field the report does not display. `op` is `ge` | `le` | `eq` | `like`. `initial` is the value bound when the user leaves the input empty, i.e. what the report shows before anyone touches it.
 
-**A movable window:** a date parameter's `initial` is a fixed `yyyy-MM-dd` date or a **relative
-moment** - the `filter:` moments (`CURRENT_DATE`, `START_OF_YEAR` / `START_OF_QUARTER` / `START_OF_MONTH`),
-each optionally followed by signed ISO-8601 date periods applied left to right. The moment is resolved on
-every request, so the window moves with the calendar without a regen, and the user can still change it:
+**A movable window:** a date parameter's `initial` is a fixed `yyyy-MM-dd` date or a **relative moment** - the `filter:` moments (`CURRENT_DATE`, `START_OF_YEAR` / `START_OF_QUARTER` / `START_OF_MONTH`), each optionally followed by signed ISO-8601 date periods applied left to right. The moment is resolved on every request, so the window moves with the calendar without a regen, and the user can still change it:
 
 ```yaml
     parameters:
-      - { name: fromDate, target: date, op: ge, initial: CURRENT_DATE-P29D }        # the last 30 days...
-      - { name: toDate, target: date, op: le, initial: CURRENT_DATE }               # ...up to today
+      - { name: fromDate, target: date, op: ge, initial: CURRENT_DATE-P29D } # the last 30 days...
+      - { name: toDate, target: date, op: le, initial: CURRENT_DATE } # ...up to today
       # previous month: START_OF_MONTH-P1M .. START_OF_MONTH-P1D
-      # current month:  START_OF_MONTH .. START_OF_MONTH+P1M-P1D
+      # current month: START_OF_MONTH .. START_OF_MONTH+P1M-P1D
 ```
 
-An unknown `START_OF_*`, a time period (`PT1H`), anything that is neither a date nor one moment, and a
-moment on a non-date parameter are refused at parse.
+An unknown `START_OF_*`, a time period (`PT1H`), anything that is neither a date nor one moment, and a moment on a non-date parameter are refused at parse.
 
-**`period:` - the window with presets.** For the usual "from / to over one date" pair, declare the
-period instead of the two parameters:
+**`period:` - the window with presets.** For the usual "from / to over one date" pair, declare the period instead of the two parameters:
 
 ```yaml
 reports:
@@ -199,46 +123,22 @@ reports:
     dimensions: [Product.name]
     measures: ["sum(net)"]
     period:
-      target: SalesInvoice.date          # a date/timestamp field, or a one-hop relation.field
-      default: last30Days                # the window the report (and its dashboard tile) opens on
+      target: SalesInvoice.date # a date/timestamp field, or a one-hop relation.field
+      default: last30Days # the window the report (and its dashboard tile) opens on
       presets: [last30Days, currentMonth, previousMonth, lastQuarter, yearToDate]
 ```
 
-It expands to `{ name: fromDate, target, op: ge }` + `{ name: toDate, target, op: le }` whose initials are the
-default preset's moments (`from:` / `to:` rename them). The report page shows a Period select beside the two
-dates - choosing a preset fills both, editing a date switches it to Custom - and the page title and the
-dashboard tile name the window ("Sales By Product (Last 30 days)"). Presets: `last7Days`, `last30Days`,
-`next30Days`, `next90Days` (today and the 29 / 89 days ahead), `currentMonth`, `previousMonth`,
-`currentQuarter`, `lastQuarter` (the previous full quarter), `yearToDate`, `currentYear`, `previousYear`;
-Custom is always offered. A report over rows dated ahead (booked leave, planned deliveries, due dates)
-takes a forward default - `default: next90Days` - so its tile stays bounded without hiding them.
-`default: custom` opens on all time. Both `default` and `presets` are optional (last 30 days, and the five
-above). Not on a `kind: balance|statement|ledger`
-report, which declares its own window. Prefer `period:` over a moment-filter whenever the reader may want
-another window.
+It expands to `{ name: fromDate, target, op: ge }` + `{ name: toDate, target, op: le }` whose initials are the default preset's moments (`from:` / `to:` rename them). The report page shows a Period select beside the two dates - choosing a preset fills both, editing a date switches it to Custom - and the page title and the dashboard tile name the window ("Sales By Product (Last 30 days)"). Presets: `last7Days`, `last30Days`, `next30Days`, `next90Days` (today and the 29 / 89 days ahead), `currentMonth`, `previousMonth`, `currentQuarter`, `lastQuarter` (the previous full quarter), `yearToDate`, `currentYear`, `previousYear`; Custom is always offered. A report over rows dated ahead (booked leave, planned deliveries, due dates) takes a forward default - `default: next90Days` - so its tile stays bounded without hiding them. `default: custom` opens on all time. Both `default` and `presets` are optional (last 30 days, and the five above). Not on a `kind: balance|statement|ledger`
+report, which declares its own window. Prefer `period:` over a moment-filter whenever the reader may want another window.
 
-**Rules:** a parameter is bound on **every** call, so `initial` is required unless the comparison has a
-neutral "any value" default - a date `ge`/`le` bound (widened to all time) and `like` (the empty
-pattern, which matches everything). An `eq` selector and a numeric bound have none: declare the
-default the report opens with (`initial: "0"` for an amount threshold). The target field types the
-parameter; an authored `type:` (`date`|`timestamp`|`number`|`string`) is a declaration checked against
-it, not a conversion. `like` matches anywhere in the value and needs a string target. A `timestamp`
-target is compared as a date, so a `le` bound includes the chosen day. The target must be a **field**
-- a relation itself is not one (name a field of it: `Customer.name`), `boolean` and `text` fields are
-not parameterizable, and the name must be a plain, non-keyword identifier that is not one the
-platform already binds (`language`) or the generated controller declares (`filter`, `limit`,
-`offset`, `repository`). `kind: balance`, `kind: statement` and `kind: ledger` declare their own
-`fromDate`/`toDate` (a ledger also its `account`), so each may add further parameters but not
-redeclare those.
+**Rules:** a parameter is bound on **every** call, so `initial` is required unless the comparison has a neutral "any value" default - a date `ge`/`le` bound (widened to all time) and `like` (the empty pattern, which matches everything). An `eq` selector and a numeric bound have none: declare the default the report opens with (`initial: "0"` for an amount threshold). The target field types the parameter; an authored `type:` (`date`|`timestamp`|`number`|`string`) is a declaration checked against it, not a conversion. `like` matches anywhere in the value and needs a string target. A `timestamp` target is compared as a date, so a `le` bound includes the chosen day. The target must be a **field**
+- a relation itself is not one (name a field of it: `Customer.name`), `boolean` and `text` fields are not parameterizable, and the name must be a plain, non-keyword identifier that is not one the platform already binds (`language`) or the generated controller declares (`filter`, `limit`, `offset`, `repository`). `kind: balance`, `kind: statement` and `kind: ledger` declare their own `fromDate`/`toDate` (a ledger also its `account`), so each may add further parameters but not redeclare those.
 
 #### reports[].scope - which lifecycle rows an aggregate counts
 
-**Use when:** the report aggregates over an entity that carries a `function: EntityStatus`, i.e. one
-with drafts, cancellations and voided documents in its table.
+**Use when:** the report aggregates over an entity that carries a `function: EntityStatus`, i.e. one with drafts, cancellations and voided documents in its table.
 
-An aggregate over such an entity is **wrong by default**: a draft nobody has issued, a cancelled and
-a voided document all land in the sum. So classify the status nomenclature once, where it is seeded,
-with the closed `stage:` vocabulary — `draft | live | cancelled | void`:
+An aggregate over such an entity is **wrong by default**: a draft nobody has issued, a cancelled and a voided document all land in the sum. So classify the status nomenclature once, where it is seeded, with the closed `stage:` vocabulary — `draft | live | cancelled | void`:
 
 ```yaml
 seeds:
@@ -249,11 +149,10 @@ seeds:
       - { id: 3, name: ISSUED, stage: live }
       - { id: 7, name: PAID, stage: live }
       - { id: 8, name: CANCELLED, stage: cancelled }
-      - { id: 9, name: VOIDED, stage: void }      # анулиране - retired, keeps its number
+      - { id: 9, name: VOIDED, stage: void } # анулиране - retired, keeps its number
 ```
 
-`stage` is metadata, never a column — it does not appear in the imported CSV. With it in place a
-report needs no magic-number predicate:
+`stage` is metadata, never a column — it does not appear in the imported CSV. With it in place a report needs no magic-number predicate:
 
 ```yaml
 reports:
@@ -265,255 +164,33 @@ reports:
 
   - name: InvoicesByStatus
     source: SalesInvoice
-    scope: all                              # explicit opt-out: this report is ABOUT the lifecycle
+    scope: all # explicit opt-out: this report is ABOUT the lifecycle
     dimensions: [Status]
     measures: ["count(*)"]
 
   - name: VoidedInvoices
     source: SalesInvoice
-    scope: void                             # a stage name selects that stage
+    scope: void # a stage name selects that stage
     measures: ["count(*)", "sum(total)"]
 ```
 
-**Rules:** `scope` is `all` or one stage name, and requires the source to declare a
-`function: EntityStatus` relation. A stage scope needs that nomenclature seeded **in this model** with
-`stage:` markers (a cross-model status entity is seeded in its owner model, so use an explicit
-`filter` there). Without an explicit `scope`, a report defaults to `live` only when it aggregates
-(has `measures`, or `kind: balance`) AND its dimensions/`filter` do not already reference the status —
-a breakdown BY status keeps every row. **Always classify a status nomenclature with `stage:`**: when it
-is unclassified, Generate reports the aggregate as lifecycle-blind and the total silently counts drafts.
+**Rules:** `scope` is `all` or one stage name, and requires the source to declare a `function: EntityStatus` relation. A stage scope needs that nomenclature seeded **in this model** with `stage:` markers (a cross-model status entity is seeded in its owner model, so use an explicit `filter` there). Without an explicit `scope`, a report defaults to `live` only when it aggregates (has `measures`, or `kind: balance`) AND its dimensions/`filter` do not already reference the status — a breakdown BY status keeps every row. **Always classify a status nomenclature with `stage:`**: when it is unclassified, Generate reports the aggregate as lifecycle-blind and the total silently counts drafts.
 
 #### reports[].kind: balance - the accounting balance report
 
-**Use when:** the user needs a trial balance, general ledger summary, or any opening / period /
-closing view over a signed ledger (debit/credit line items) — per account, per counterparty, or any
-dimension set.
-
-```yaml
-reports:
-  - name: TrialBalance
-    kind: balance
-    source: JournalEntryItem              # the ledger line items
-    date: journalEntry.entryDate          # the date driving the window (field or one-hop relation.field)
-    debit: debit                          # the numeric debit amount field of the source
-    credit: credit                        # the numeric credit amount field of the source
-    dimensions: [account.code, account.name]
-    filter: "journalEntry.status == 2"    # only POSTED entries count (compose with the status FK)
-```
-
-Instead of `measures`, a balance report computes six totals per dimension row — **Opening
-Debit/Credit** (strictly before `fromDate`), **Debit/Credit** (the period, inclusive), **Closing
-Debit/Credit** (up to and including `toDate`) — so opening + period = closing on every row. The
-window is a pair of runtime date parameters the generated report page renders as From/To pickers
-(declared as `.report` `parameters`; when left empty the report shows the all-time balance), and the
-page adds a totals footer when the whole result fits on one page. Only lines dated up to `toDate` are
-read: an account whose only entries are after the window is not listed. **Rules:** `date` must resolve to
-a `date`-typed field (a `timestamp` is rejected — the window bounds are dates); `debit`/`credit`
-must be numeric fields of the source; at least one dimension; `measures` must be empty. Restrict to
-posted entries with a `filter` on the source's (or its master's) status FK — the report itself does
-not filter.
-
-##### correspondence - turnovers per corresponding account (the general ledger)
-
-**Use when:** the user needs the double-entry **general ledger** (главна книга) rather than the trial
-balance — per account, the turnover split by the accounts on the OPPOSITE side of the same document
-(account 411 Customers' debit turnover in correspondence with 702 Revenue and 4532 VAT on sales).
-
-```yaml
-reports:
-  - name: GeneralLedger
-    kind: balance
-    source: JournalEntryItem
-    date: journalEntry.entryDate           # its FIRST HOP is the document the lines share
-    debit: debit
-    credit: credit
-    dimensions: [account.code, account.name]
-    correspondence: account.code           # bucket the counter-side lines of the same entry by this
-    filter: "journalEntry.status == 2"
-```
-
-The correspondent account is not on the source row — it sits on a **sibling line of the same journal
-entry** — so `correspondence` is resolved a second time against that sibling and added as one more
-grouping dimension (`Correspondent Account Code`). It takes the same shapes a dimension does: a field
-of the source, a `relation.field` path, or a bare to-one relation. The document the lines share is
-the **first hop of `date`**, which is why a correspondence report must take its date over the
-relation to its journal entry / voucher rather than off a line-local date column.
-
-Amounts are allocated **proportionally**: a debit line's share of a bucket is that bucket's credit
-over the document's total credit, and the mirror image for a credit line. A simple entry (one line on
-at least one side) therefore attributes its full amount to the single counter-account, a compound
-entry (M debit lines against N credit lines) splits it by the counter-side amounts, and a line whose
-document has nothing on the counter side, or only amounts that cancel out (a credit and its reversal),
-keeps its full amount in one **empty bucket** rather than disappearing. So each account's totals across its correspondence buckets add up to exactly the
-figures the plain balance report shows for the same window — that reconciliation is the property to
-check when in doubt.
-
-Over a `union:` leave `date:` out of the report: the document is the first hop of the one member's `date:` that
-has one, and a register member's rows stay whole in the empty bucket.
-
-**Rules:** `correspondence` belongs to `kind: balance`, and to `kind: ledger`, where it lists the accounts
-instead of splitting by them — a `kind: statement` report has no
-account axis to bucket (its rows are the declared lines) and declaring it there is an error. The
-source needs a `primaryKey` (a line is excluded from its own bucket by key), and a subset relation is
-as wrong here as it is on a dimension.
+Not repeated here. The specification describes it: https://www.intentfile.org/spec/reports. Read that page before you write one. If you cannot, say so and leave this part out. Never guess its keys.
 
 #### reports[].kind: statement - the statutory financial statement
 
-**Use when:** the user needs a balance sheet, an income statement, or any other fixed line structure
-over the same signed ledger — a form where every line is a formula over the chart of accounts and
-some lines are subtotals of others. A `kind: balance` report gives one row per dimension value; a
-statement gives the *lines of the form*.
-
-```yaml
-reports:
-  - name: BalanceSheet
-    kind: statement
-    source: JournalEntryItem              # the ledger line items (same as a balance report)
-    date: journalEntry.entryDate          # the date driving the window (field or one-hop relation.field)
-    debit: debit                          # the numeric debit amount field of the source
-    credit: credit                        # the numeric credit amount field of the source
-    account: account.code                 # the account CODE the lines select on (a string field)
-    filter: "journalEntry.status == 2"    # only POSTED entries count
-    lines:
-      - { code: A.I,  label: Fixed assets,   accounts: "20*,21*", measure: closingNetDebit }
-      - { code: A.II, label: Receivables,    accounts: "41*",     measure: closingNetDebit }
-      - { code: A,    label: Total assets,   sum: [A.I, A.II] }
-      - { code: B.I,  label: Payables,       accounts: "40-49",   measure: closingNetCredit }
-      - { code: B,    label: Net assets,     sum: [A], less: [B.I] }
-```
-
-The report's rows are the declared `lines`, in the authored order, as three columns — **Code**,
-**Label**, **Amount** — and the window is the same pair of runtime From/To date parameters a balance
-report declares.
-
-**A line is either a leaf or computed, never both.** A leaf reads the ledger: `accounts` selects the
-accounts and `measure` says which of their balances to take. A computed line is arithmetic over
-other lines of the same statement, referenced by their `code` — `sum:` adds them, `less:` subtracts
-them; both may appear on one line.
-
-**`accounts` — the selector**, comma-separated, matching the account code:
-
-| term      | means                                                                  |
-| --------- | ---------------------------------------------------------------------- |
-| `20*`     | every account whose code starts with `20`                              |
-| `4110`    | exactly that account                                                   |
-| `60-69`   | every account starting inside the range — the bounds are equally long prefixes, so this takes `601` and `6999` too |
-
-A code may hold letters, digits, dot and underscore; the hyphen is the range separator and a
-trailing asterisk makes a prefix.
-
-**`measure` — which balance the line takes**, one of the twelve:
-`openingDebit`, `openingCredit`, `openingNetDebit`, `openingNetCredit`,
-`periodDebit`, `periodCredit`, `periodNetDebit`, `periodNetCredit`,
-`closingDebit`, `closingCredit`, `closingNetDebit`, `closingNetCredit`.
-
-The plain ones sum the raw side (turnover). **The `Net` ones net an account's two sides before the
-line sums it and keep only what is left on the named side** — that is what puts a both-type account
-on the side its actual balance puts it on, and it is what a balance sheet line almost always wants:
-a settlement account in debit is a receivable, the same account in credit is a payable, and
-`closingNetDebit` on the asset line together with `closingNetCredit` on the liability line files each
-one where it belongs without the author having to know which way it went. Use a plain measure only
-when the line really is a turnover (an income statement's gross movements).
-
-**Rules:** `date` must be a `date` field (a `timestamp` is rejected — the window bounds are dates);
-`debit`/`credit` must be numeric fields of the source; `account` must be a `string` field (own or
-one-hop) holding the code; `dimensions` and `measures` must be empty (the lines ARE the rows); line
-codes are unique, every `sum`/`less` code must be a declared line, and the references must not form
-a cycle. Restrict to posted entries with a `filter`, exactly as for a balance report.
-
-**Boundary:** a statement report computes the statement's *numbers*. The legally mandated print
-layout stays a hand-authored `.print` template over that result — the platform's standing contract
-for statutory form.
-
-**The cash-flow statement — `cashAccounts:`.** A direct-method cash-flow statement classifies cash
-movements by their *counter-side*: receipts from customers are the credits to the receivable
-accounts in entries that debit cash, payments to suppliers the debits to the payable accounts in
-entries that credit cash. Name the cash accounts with `cashAccounts:` (the same selector grammar as
-`accounts`) and the statement switches to the cash basis, with the same `lines:` / `sum:` / `less:`:
-
-```yaml
-reports:
-  - name: CashFlow
-    kind: statement
-    source: JournalEntryItem
-    date: journalEntry.entryDate          # must go through the entry relation - see below
-    debit: debit
-    credit: credit
-    account: account.code
-    cashAccounts: "50*"                   # the cash and bank accounts
-    filter: "journalEntry.status == 2"
-    lines:
-      - { code: A.1, label: Receipts from customers, accounts: "41*", measure: periodCredit }
-      - { code: A.2, label: Payments to suppliers,   accounts: "40*", measure: periodDebit }
-      - { code: A,   label: Operating activities,    sum: [A.1], less: [A.2] }
-      - { code: B.1, label: Purchases of equipment,  accounts: "20*", measure: periodDebit }
-      - { code: B,   label: Investing activities,    less: [B.1] }
-      - { code: C.1, label: Borrowings,              accounts: "15*", measure: periodCredit }
-      - { code: C,   label: Financing activities,    sum: [C.1] }
-      - { code: N,   label: Net cash flow,           sum: [A, B, C] }
-```
-
-On the cash basis a line's accounts are the **counter-accounts**: `periodCredit` is the cash received
-from them, `periodDebit` the cash paid to them. An entry whose cash covers only part of its counter
-side is spread over it by amount (100 cash against 75 receivable and 25 sales gives the customer 75
-and sales 25), so a complete statement's sections add up exactly to the change in the cash accounts'
-balance over the window. An entry whose debits and credits each total zero has nothing to spread the
-cash over: the postings beside the cash on its own side are its counter-accounts (501 debit 5 against
-411 debit -5 is 5 received from the customer). A statement is complete when its lines select every
-counter-account in both directions - cash paid *to* customers needs a `periodDebit` line over `41*`.
-A transfer between two cash accounts is no cash flow, and an entry that
-touches no cash account is not read at all. **Rules:** only the four `period*` measures apply (a cash
-flow is a movement within the window); `date` must be a `<relation>.<field>` path over the source's
-relation to its journal entry, because the cash an entry moved is a fact about the entry; and the
-entries must balance (debits = credits), which is what makes the sections reconcile.
+Not repeated here. The specification describes it: https://www.intentfile.org/spec/reports. Read that page before you write one. If you cannot, say so and leave this part out. Never guess its keys.
 
 #### reports[].kind: ledger - the account analysis (account card)
 
-**Use when:** the user needs the *lines* of one account - the account card an accountant reconciles
-with: the opening balance at the window start, each posted line in date order with its own debit,
-credit and a running balance, and the closing balance at the end. A `kind: balance` report sums per
-account; a ledger lists what makes up one account's figure.
-
-```yaml
-reports:
-  - name: AccountAnalysis
-    kind: ledger
-    source: JournalEntryItem              # the ledger line items (same as a balance report)
-    date: journalEntry.entryDate          # the date driving the window
-    debit: debit
-    credit: credit
-    account: account                      # the to-one RELATION to the account - bound at runtime
-    columns: [journalEntry.number, journalEntry.reason, Customer, note]
-    correspondence: account.code          # optional - each line's counter-side accounts
-    filter: "journalEntry.status == 2"
-```
-
-The rows are: an **Opening balance** row (everything strictly before `fromDate`), the lines of the
-window ordered by date, entry and line, each with `Balance` = opening + running `debit - credit`, and a
-**Closing balance** row carrying the window's debit and credit turnover and the closing balance. The
-window is the balance report's, so opening + debit - credit = closing, equal to what a `kind: balance`
-report shows for the same account and window. The report declares `fromDate`, `toDate` and
-`account` (the account's key) on its own behalf; until an account is chosen it binds `0` and renders
-an empty card. When the account entity declares `hierarchy:`, choosing a **group account** lists the
-lines of every account below it (a generated `<REPORT>_ACCOUNT_TREE` view walks the tree), so a
-group's closing balance is the sum of its leaves'. The query pages in the database, so an account
-with tens of thousands of lines loads one page at a time and every page carries the running balance
-of the whole window.
-
-`columns` are the per-line columns between the date and the amounts - a field of the source, a
-one-hop `relation.field`, or a bare to-one relation (shown by its label). `correspondence` names the
-account path read off the entry's opposite-side lines, listed distinct per line (`411, 453`) - a
-compound entry shows every account a line faced.
-
-**Rules:** `account` must be a to-one relation of the source, not one of its fields; the source needs
-a `primaryKey` (the running balance accumulates line by line in key order); no `dimensions`,
-`measures`, `lines`, `cashAccounts`, `widget` or `chart` - the rows are the account's lines.
+Not repeated here. The specification describes it: https://www.intentfile.org/spec/reports. Read that page before you write one. If you cannot, say so and leave this part out. Never guess its keys.
 
 #### reports[].chart - render as a chart
 
-Add `chart:` to render the report page as a chart instead of a table (the page keeps a Table/Chart
-toggle, so filters, CSV export and print still work). The grouping dimension labels the axis and each
-measure becomes a series, so a chart report should have exactly one dimension and one or more measures.
+Add `chart:` to render the report page as a chart instead of a table (the page keeps a Table/Chart toggle, so filters, CSV export and print still work). The grouping dimension labels the axis and each measure becomes a series, so a chart report should have exactly one dimension and one or more measures.
 
 ```yaml
 reports:
@@ -521,21 +198,14 @@ reports:
     source: SalesInvoice
     dimensions: ["month(date)"]
     measures: ["sum(net)", "sum(vat)", "sum(total)"]
-    chart: bar                            # bar | line | pie | doughnut | polarArea | radar
+    chart: bar # bar | line | pie | doughnut | polarArea | radar
 ```
 
-**Rules:** `bar`/`line` suit a dimension with multiple measures; `pie`/`doughnut`/`polarArea`/`radar`
-read best with a single measure. `chart` and `widget` are independent — a report may have both (a
-dashboard tile and a chart page); `widget: { kind: chart, section: ... }` puts the chart itself on
-the dashboard.
+**Rules:** `bar`/`line` suit a dimension with multiple measures; `pie`/`doughnut`/`polarArea`/`radar` read best with a single measure. `chart` and `widget` are independent — a report may have both (a dashboard tile and a chart page); `widget: { kind: chart, section: ... }` puts the chart itself on the dashboard.
 
 #### reports[].widget - dashboard tiles
 
-**Use when:** the user wants a meaningful number, a top-N table or a chart on the home dashboard —
-"overdue invoices", "revenue this month" — besides the full report. The report supplies the data;
-the widget only says what the tile shows and where it sits. **A report reaches the dashboard only
-through a `widget:` that names a `section:`** - there is no `dashboard:` key (it is refused) and no
-automatic preview of a report without a widget.
+**Use when:** the user wants a meaningful number, a top-N table or a chart on the home dashboard — "overdue invoices", "revenue this month" — besides the full report. The report supplies the data; the widget only says what the tile shows and where it sits. **A report reaches the dashboard only through a `widget:` that names a `section:`** - there is no `dashboard:` key (it is refused) and no automatic preview of a report without a widget.
 
 ```yaml
 reports:
@@ -544,18 +214,18 @@ reports:
     dimensions: [number, customer.name, dueOn, total]
     filter: "dueOn < CURRENT_DATE and status.name <> 'Paid'"
     widget:
-      kind: count                      # default: the number of records the report yields
-      label: Overdue Invoices          # optional, defaults to the report label
-      icon: alert-triangle             # optional Lucide icon, default gauge
-      section: Receivables             # the dashboard tab it sits on - without one it is NOT shown
+      kind: count # default: the number of records the report yields
+      label: Overdue Invoices # optional, defaults to the report label
+      icon: alert-triangle # optional Lucide icon, default gauge
+      section: Receivables # the dashboard tab it sits on - without one it is NOT shown
 
   - name: RevenueByMonth
     source: Invoice
     dimensions: ["month(issuedOn)"]
     measures: ["sum(total)"]
     widget:
-      value: "sum(total)"              # names a declared measure => kind: value
-      at: { "month(issuedOn)": now }   # pin dimensions: the token `now` or a literal
+      value: "sum(total)" # names a declared measure => kind: value
+      at: { "month(issuedOn)": now } # pin dimensions: the token `now` or a literal
       label: Revenue (this month)
       icon: banknote
       section: Receivables
@@ -572,97 +242,63 @@ reports:
     dimensions: ["month(issuedOn)"]
     measures: ["sum(total)"]
     chart: bar
-    widget: { kind: chart, section: Receivables, size: full }   # the report's chart on the dashboard
+    widget: { kind: chart, section: Receivables, size: full } # the report's chart on the dashboard
 ```
 
-**Rules:** `kind` is `count` (default) / `value` / `list` / `chart`. `chart` needs the report to
-declare `chart:`. `value` must name a declared measure and
-implies `kind: value`; `limit` (default 5) applies to `kind: list` only. `at` keys must name
-declared dimensions; the token `now` resolves at view time, type-aware — current YYYYMM on a
-`month(x)` dimension, current year on `year(x)`, today on a date column — anything else is a
-literal pinned with an equals condition. **Placement keys** (the same on `reports[].widget` and on a
-custom `widgets:` entry): `section` (a non-blank name) puts the tile on that dashboard tab - **a
-widget without a `section` is not shown anywhere**, KPIs included; `order` (an integer, lower first;
-unordered tiles follow in the order written) orders the tiles of a tab - the number tiles among themselves, the larger tiles by their rows - but a narrow tile may be pulled up beside a wide partner of its kind (a pie beside its line chart), so do not rely on `order` to keep two such tiles apart; `size` (`narrow | wide |
-full`; only on `list`, `chart` and `page` widgets - a number tile is refused) overrides how wide it is drawn (`full` = a row of its own), otherwise it is sized by what it
-shows. Sections are tabs, in the order of their lowest `order` then of first appearance; with one
-section there is no tab bar, and in the shared application shell sections of the same name from
-different apps are one tab. Inside a tab the number tiles (`count` / `value` / `kpi`) come first, then
-the larger tiles (`list`, `chart`, `page`). Click on a tile opens the full report. There are no auto
-per-entity record-count tiles. Prefer a handful of business-meaningful widgets: Generate advises
+**Rules:** `kind` is `count` (default) / `value` / `list` / `chart`. `chart` needs the report to declare `chart:`. `value` must name a declared measure and implies `kind: value`; `limit` (default 5) applies to `kind: list` only. `at` keys must name declared dimensions; the token `now` resolves at view time, type-aware — current YYYYMM on a `month(x)` dimension, current year on `year(x)`, today on a date column — anything else is a literal pinned with an equals condition. **Placement keys** (the same on `reports[].widget` and on a custom `widgets:` entry): `section` (a non-blank name) puts the tile on that dashboard tab - **a widget without a `section` is not shown anywhere**, KPIs included; `order` (an integer, lower first;
+unordered tiles follow in the order written) orders the tiles of a tab - the number tiles among themselves, the larger tiles by their rows - but a narrow tile may be pulled up beside a wide partner of its kind (a pie beside its line chart), so do not rely on `order` to keep two such tiles apart; `size` (`narrow | wide | full`; only on `list`, `chart` and `page` widgets - a number tile is refused) overrides how wide it is drawn (`full` = a row of its own), otherwise it is sized by what it shows. Sections are tabs, in the order of their lowest `order` then of first appearance; with one section there is no tab bar, and in the shared application shell sections of the same name from different apps are one tab. Inside a tab the number tiles (`count` / `value` / `kpi`) come first, then the larger tiles (`list`, `chart`, `page`). Click on a tile opens the full report. There are no auto per-entity record-count tiles. Prefer a handful of business-meaningful widgets: Generate advises
 when a section holds more than 8 number tiles or more than 6 large ones.
 
-**A report row opens the records it counts.** Nothing to declare: when a report is a plain count or
-sum over an entity - no `kind:`, no `aging:`, no `filter:`, no lifecycle scope in force, and no
-`parameters:` other than a date window (below) - and every dimension is a column of the entity's list that is a to-one relation (matched by
-its label) or an integer, decimal or boolean field, each row of the report page and of its `list`
-widget tile links to the entity's list, filtered to exactly those records:
+**A report row opens the records it counts.** Nothing to declare: when a report is a plain count or sum over an entity - no `kind:`, no `aging:`, no `filter:`, no lifecycle scope in force, and no `parameters:` other than a date window (below) - and every dimension is a column of the entity's list that is a to-one relation (matched by its label) or an integer, decimal or boolean field, each row of the report page and of its `list` widget tile links to the entity's list, filtered to exactly those records:
 
 ```yaml
 reports:
   - name: TicketsByStatus
     source: Ticket
-    dimensions: [priority, status]   # both listed relations: "High | REOPENED | 3" opens those 3 tickets
+    dimensions: [priority, status] # both listed relations: "High | REOPENED | 3" opens those 3 tickets
     measures: ["count(*)"]
     widget: { kind: list, limit: 5 }
 ```
 
-A date bucket (`month(x)`), a `relation.field` path, a string or date dimension, or a filter the list
-cannot repeat leaves the rows as plain text - never a link to more records than the row counts.
+A date bucket (`month(x)`), a `relation.field` path, a string or date dimension, or a filter the list cannot repeat leaves the rows as plain text - never a link to more records than the row counts.
 
-**A windowed report keeps its links, and they carry the window.** A `period:` - or `ge` / `le`
-parameters you declare yourself - over ONE `date` / `timestamp` field of the source that is a column
-of its list still links its rows; the link adds the window to the row's dimensions, so the list opens
-on the records of that period only (its date-range filter, shown as a chip the user can remove):
+**A windowed report keeps its links, and they carry the window.** A `period:` - or `ge` / `le` parameters you declare yourself - over ONE `date` / `timestamp` field of the source that is a column of its list still links its rows; the link adds the window to the row's dimensions, so the list opens on the records of that period only (its date-range filter, shown as a chip the user can remove):
 
 ```yaml
 entities:
   - name: Ticket
-    list: [subject, priority, status, openedOn]   # openedOn is listed, so the window can be repeated
+    list: [subject, priority, status, openedOn] # openedOn is listed, so the window can be repeated
 reports:
   - name: TicketsByStatus
     source: Ticket
     dimensions: [status]
     measures: ["count(*)"]
-    period: { target: openedOn }     # "REOPENED | 3" opens the 3 REOPENED tickets of the last 30 days
+    period: { target: openedOn } # "REOPENED | 3" opens the 3 REOPENED tickets of the last 30 days
 ```
 
-The report page links with the dates it was read with; a dashboard tile with the window's defaults.
-Any other parameter (an `eq` selector, a `like` search, a numeric bound), a window over a
-`relation.field` path, or over a date that is not in the entity's `list:` leaves the rows as plain
-text: put the date in `list:` to keep the links.
+The report page links with the dates it was read with; a dashboard tile with the window's defaults. Any other parameter (an `eq` selector, a `like` search, a numeric bound), a window over a `relation.field` path, or over a date that is not in the entity's `list:` leaves the rows as plain text: put the date in `list:` to keep the links.
 
 #### The status badge's colour - `stage:` and `variant:` on a status seed row
 
-The stage also colours the status badge on every generated page (list, record, document title bar, the
-personal and partner pages): `draft` outlined, `live` green, `cancelled` red, `void` grey. A status that
-is neither - work in progress such as IN_TRANSIT - may declare its colour with `variant:`, one of
-`success | info | warning | destructive | neutral | muted`; it wins over the row's `stage:` and needs none:
+The stage also colours the status badge on every generated page (list, record, document title bar, the personal and partner pages): `draft` outlined, `live` green, `cancelled` red, `void` grey. A status that is neither - work in progress such as IN_TRANSIT - may declare its colour with `variant:`, one of `success | info | warning | destructive | neutral | muted`; it wins over the row's `stage:` and needs none:
 
 ```yaml
 seeds:
   - name: shipment-statuses
     entity: ShipmentStatus
     rows:
-      - { id: 1, name: BOOKED,     stage: draft }
+      - { id: 1, name: BOOKED, stage: draft }
       - { id: 2, name: IN_TRANSIT, variant: info }
-      - { id: 3, name: DELIVERED,  stage: live }
-      - { id: 4, name: RETURNED,   stage: cancelled }
-      - { id: 5, name: LOST,       stage: void }
+      - { id: 3, name: DELIVERED, stage: live }
+      - { id: 4, name: RETURNED, stage: cancelled }
+      - { id: 5, name: LOST, stage: void }
 ```
 
-**Rules:** `variant` is metadata, never a column. It needs the row's `id`, stays inside the vocabulary,
-and is valid only on the seed of a status nomenclature of this model (the target of a
-`function: EntityStatus` relation); a nomenclature that declares its own `variant` property is rejected.
-A status row with neither key is coloured by a guess from its name, as before.
+**Rules:** `variant` is metadata, never a column. It needs the row's `id`, stays inside the vocabulary, and is valid only on the seed of a status nomenclature of this model (the target of a `function: EntityStatus` relation); a nomenclature that declares its own `variant` property is rejected. A status row with neither key is coloured by a guess from its name, as before.
 
 #### Statuses may be named, not numbered
 
-Everywhere the intent names a status - `transitions[].from` / `setStatus`, a `lifecycle:` edge, a field's
-`stampOn.status`, a relation's `init:`, a `setRelationField` `value:`, `abortOn.status`, a check's `status`/`setStatus`, `immutableWhen`, a
-posting's `event.when`, the `event.when` of a `notifications` / `integrations` / `outbound` entry, a
-report's `filter`, the status condition of a `schedules[].where` row query or of a create-from's
-`items: where:` rule - use the **seeded name** instead of the id:
+Everywhere the intent names a status - `transitions[].from` / `setStatus`, a `lifecycle:` edge, a field's `stampOn.status`, a relation's `init:`, a `setRelationField` `value:`, `abortOn.status`, a check's `status`/`setStatus`, `immutableWhen`, a posting's `event.when`, the `event.when` of a `notifications` / `integrations` / `outbound` entry, a report's `filter`, the status condition of a `schedules[].where` row query or of a create-from's `items: where:` rule - use the **seeded name** instead of the id:
 
 ```yaml
 transitions:
@@ -671,45 +307,27 @@ reports:
   - { name: OverdueInvoices, source: SalesInvoice, filter: "due <= CURRENT_DATE AND Status != VOIDED", measures: ["sum(total)"] }
 ```
 
-Prefer names: an id is **positional**, so inserting a status into the middle of a nomenclature shifts
-every later id and silently retargets every guard authored against the old numbering, while an unknown
-name is a generation error. Numeric ids keep working. Names have no ordering, so `Status >= ISSUED` is
-rejected - express "live rows" as a `scope`, not as an id range. A cross-model status must still be
-referenced by its numeric id (its seeds live in the other model).
+Prefer names: an id is **positional**, so inserting a status into the middle of a nomenclature shifts every later id and silently retargets every guard authored against the old numbering, while an unknown name is a generation error. Numeric ids keep working. Names have no ordering, so `Status >= ISSUED` is rejected - express "live rows" as a `scope`, not as an id range. A cross-model status must still be referenced by its numeric id (its seeds live in the other model).
 
-The same holds for **any other to-one relation** onto a seeded nomenclature (a request type, a send
-method) in a process `trigger.when`, a decision `if`, a `where` condition (`schedules[].where`,
-`items: where:`, a rollup's `where`), a check's `when` (`requiredWhen`, `forbidWhen`) and a
-`visibleWhen`: the name resolves against THAT relation's target, so
-`trigger: { onCreate: Request, when: "type == CLOSE" }`, `{ field: type, op: eq, value: CLOSE }`,
-`{ kind: requiredWhen, field: closingNote, when: "type == CLOSE" }` and
-`visibleWhen: "type == CLOSE"` compare the type's seed id. Only `==`/`!=` (`eq`/`ne`) may compare a
-name. A child's `visibleWhen` reads its master, so its names resolve on the master's relations.
+The same holds for **any other to-one relation** onto a seeded nomenclature (a request type, a send method) in a process `trigger.when`, a decision `if`, a `where` condition (`schedules[].where`, `items: where:`, a rollup's `where`), a check's `when` (`requiredWhen`, `forbidWhen`) and a `visibleWhen`: the name resolves against THAT relation's target, so `trigger: { onCreate: Request, when: "type == CLOSE" }`, `{ field: type, op: eq, value: CLOSE }`, `{ kind: requiredWhen, field: closingNote, when: "type == CLOSE" }` and `visibleWhen: "type == CLOSE"` compare the type's seed id. Only `==`/`!=` (`eq`/`ne`) may compare a name. A child's `visibleWhen` reads its master, so its names resolve on the master's relations.
 
 ### widgets - custom dashboard widgets
 
-**Use when:** the dashboard needs content the report machinery cannot express - a number computed
-by hand-written code, or an entirely custom visualization page. This is the dashboard's escape
-hatch; prefer `reports[].widget` when a report can supply the number.
+**Use when:** the dashboard needs content the report machinery cannot express - a number computed by hand-written code, or an entirely custom visualization page. This is the dashboard's escape hatch; prefer `reports[].widget` when a report can supply the number.
 
 ```yaml
 widgets:
   - name: SystemHealth
-    kind: kpi                                    # default: a number tile fed by a REST endpoint
-    url: /services/js/sales/custom/health.js     # GET returns { value, description? }
-    label: System Health                         # optional, defaults to the humanized name
-    icon: activity                               # optional Lucide icon, default gauge
-    section: Operations                          # required for the tile to be shown at all
+    kind: kpi # default: a number tile fed by a REST endpoint
+    url: /services/js/sales/custom/health.js # GET returns { value, description? }
+    label: System Health # optional, defaults to the humanized name
+    icon: activity # optional Lucide icon, default gauge
+    section: Operations # required for the tile to be shown at all
   - name: SalesFunnel
-    kind: page                                   # a large tile embedding the developer's HTML page
+    kind: page # a large tile embedding the developer's HTML page
     url: /services/web/sales/custom/funnel/index.html
     section: Operations
-    size: wide                                   # optional: narrow | wide | full; order: <integer> too
+    size: wide # optional: narrow | wide | full; order: <integer> too
 ```
 
-**Rules:** `kind` is `kpi` (default) or `page` - the kind implies how the `url` is consumed (JSON
-fetch vs iframe), so there is no separate source-type field. `url` must be a same-origin path (no
-scheme/host); the implementation is hand-written code under the project's `custom/` folder (e.g. a
-client-Java `@Component @Controller`) or any served page. A `kpi` endpoint returns
-`{ "value": <number|string>, "description": "optional secondary line" }`. `section`, `order` and
-`size` work as on a report widget (above); a widget without a `section` is not shown.
+**Rules:** `kind` is `kpi` (default) or `page` - the kind implies how the `url` is consumed (JSON fetch vs iframe), so there is no separate source-type field. `url` must be a same-origin path (no scheme/host); the implementation is hand-written code under the project's `custom/` folder (e.g. a client-Java `@Component @Controller`) or any served page. A `kpi` endpoint returns `{ "value": <number|string>, "description": "optional secondary line" }`. `section`, `order` and `size` work as on a report widget (above); a widget without a `section` is not shown.

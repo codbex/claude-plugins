@@ -2,25 +2,11 @@
 
 # Lists, record pages, languages and who sees what
 
-- `systemProperties: { processId: { visibleTo: [Support] } }` (top level, **once per intent**) - who
-  the record pages show the generated `ProcessId` / `ProcessIds` to (the "Process Id" in the Details
-  rail of every entity a process starts on). Display only: the REST responses keep the value, because
-  the page matches the record's process tasks on it. Every role must be declared in `permissions`, and
-  the list must name at least one. Absent, every reader sees them, as before.
+- `systemProperties: { processId: { visibleTo: [Support] } }` (top level, **once per intent**) - who the record pages show the generated `ProcessId` / `ProcessIds` to (the "Process Id" in the Details rail of every entity a process starts on). Display only: the REST responses keep the value, because the page matches the record's process tasks on it. Every role must be declared in `permissions`, and the list must name at least one. Absent, every reader sees them, as before.
 
-**Audit columns:** `audit: true` on an entity adds the four standard audit columns (`CreatedAt`,
-`CreatedBy`, `UpdatedAt`, `UpdatedBy`), populated by the platform's audit annotations.
+**Audit columns:** `audit: true` on an entity adds the four standard audit columns (`CreatedAt`, `CreatedBy`, `UpdatedAt`, `UpdatedBy`), populated by the platform's audit annotations.
 
-**Change history (`history: true`):** where `audit: true` keeps only the LAST writer and time, this
-keeps the whole trail. The entity gets a shadow `<TABLE>_HISTORY` table (a sibling, like the
-multilingual `_LANG` table) and every write through the generated repository appends one row per
-property whose value actually changed - property, old value, new value, who, when, and whether the
-write came from a user or from the system (a roll-up total, a workflow write-back). A create is
-recorded as `null -> value`, a delete as `value -> null`. The record's form shows the trail in a
-read-only **History** panel; there is no write path to the shadow table on any surface, so it is
-append-only by construction. Use it for entities a regulated domain must be able to reconstruct
-(contracts, payments, anything a supervisory audit asks about) - and only for those: it multiplies
-the write volume of the entity.
+**Change history (`history: true`):** where `audit: true` keeps only the LAST writer and time, this keeps the whole trail. The entity gets a shadow `<TABLE>_HISTORY` table (a sibling, like the multilingual `_LANG` table) and every write through the generated repository appends one row per property whose value actually changed - property, old value, new value, who, when, and whether the write came from a user or from the system (a roll-up total, a workflow write-back). A create is recorded as `null -> value`, a delete as `value -> null`. The record's form shows the trail in a read-only **History** panel; there is no write path to the shadow table on any surface, so it is append-only by construction. Use it for entities a regulated domain must be able to reconstruct (contracts, payments, anything a supervisory audit asks about) - and only for those: it multiplies the write volume of the entity.
 
 ```yaml
 entities:
@@ -32,97 +18,51 @@ entities:
       - { name: amount, type: decimal }
 ```
 
-**Duplicate action (`duplicable: true`):** on a **document** entity (a master owning a composition
-child whose name ends in `Item`) this adds a built-in **Duplicate** button to the document view. It
-clones the current document - header plus its line items - into a new draft and opens it, cloning
-through the normal create path so the number (`calculatedActionOnCreate`), the initial status
-(`init`), the audit columns and all calculated/aggregate fields are reassigned by the server (only the
-source's identity/system/status fields are dropped). Use it for documents users routinely copy
-(invoices, orders). It has no effect on non-document entities.
+**Duplicate action (`duplicable: true`):** on a **document** entity (a master owning a composition child whose name ends in `Item`) this adds a built-in **Duplicate** button to the document view. It clones the current document - header plus its line items - into a new draft and opens it, cloning through the normal create path so the number (`calculatedActionOnCreate`), the initial status (`init`), the audit columns and all calculated/aggregate fields are reassigned by the server (only the source's identity/system/status fields are dropped). Use it for documents users routinely copy (invoices, orders). It has no effect on non-document entities.
 
-Everything else is copied, which is wrong for exactly the fields a business rule says must be fresh:
-copied verbatim, "same invoice as last month" opens dated last month, due last month, with last
-month's tax event - and a `calculatedActionOnCreate` cannot repair it, because those fill an EMPTY
-value and respect a present one. Say so with the object form:
+Everything else is copied, which is wrong for exactly the fields a business rule says must be fresh: copied verbatim, "same invoice as last month" opens dated last month, due last month, with last month's tax event - and a `calculatedActionOnCreate` cannot repair it, because those fill an EMPTY value and respect a present one. Say so with the object form:
 
 ```yaml
 - name: SalesInvoice
   duplicable:
-    defaults: { date: now }        # constants written into the clone
-    reset: [due, taxEventDate]     # dropped, so the entity's own create-time rule refills them
+    defaults: { date: now } # constants written into the clone
+    reset: [due, taxEventDate] # dropped, so the entity's own create-time rule refills them
 ```
 
-`reset:` is for a field that HAS a create-time rule (a `calculatedActionOnCreate`, a `defaultValue`)
-and must be handed back to it; `defaults:` is for a field that has none, where the copy needs a value
-stated here. `now` is the current moment in the field's own shape (a `date` field -> `YYYY-MM-DD`, a
-`timestamp` field -> the ISO instant, a `month` field -> `YYYY-MM`, a `week` field -> `YYYY-Www`), the
-same token `generates.defaults` takes; any other value is a literal coerced to the property's type.
-Both keys name the entity's own fields and to-one relations - no `relation.field` paths.
+`reset:` is for a field that HAS a create-time rule (a `calculatedActionOnCreate`, a `defaultValue`) and must be handed back to it; `defaults:` is for a field that has none, where the copy needs a value stated here. `now` is the current moment in the field's own shape (a `date` field -> `YYYY-MM-DD`, a `timestamp` field -> the ISO instant, a `month` field -> `YYYY-MM`, a `week` field -> `YYYY-Www`), the same token `generates.defaults` takes; any other value is a literal coerced to the property's type. Both keys name the entity's own fields and to-one relations - no `relation.field` paths.
 
-Refused at parse: a name that is neither a field nor a to-one relation of the entity; one that is
-already dropped anyway (the primary key, the `number:` field, the `function: EntityStatus` relation,
-a `readOnly` or an `aggregate` field) - naming it would let you believe you control something the
-Duplicate decided long before reading the block; the same name in both lists; `now` on a property
-that does not hold a moment (not a date / timestamp / month / week); and a `reset` on a **required**
-field with neither a `defaultValue` nor a create-time rule, which would make every duplicate fail on
-the server's own "field is required".
+Refused at parse: a name that is neither a field nor a to-one relation of the entity; one that is already dropped anyway (the primary key, the `number:` field, the `function: EntityStatus` relation, a `readOnly` or an `aggregate` field) - naming it would let you believe you control something the Duplicate decided long before reading the block; the same name in both lists; `now` on a property that does not hold a moment (not a date / timestamp / month / week); and a `reset` on a **required** field with neither a `defaultValue` nor a create-time rule, which would make every duplicate fail on the server's own "field is required".
 
-A copy that must carry its own name - a recurring bill template whose name has a soft
-`duplicate` check, so a verbatim copy is always answered with the duplicate warning - builds it from
-the SOURCE record with a `{field}` template, numbers it past the names already taken, and opens with
-the name selected:
+A copy that must carry its own name - a recurring bill template whose name has a soft `duplicate` check, so a verbatim copy is always answered with the duplicate warning - builds it from the SOURCE record with a `{field}` template, numbers it past the names already taken, and opens with the name selected:
 
 ```yaml
 - name: RecurringBill
   duplicable:
-    defaults: { name: "{name} (copy)", active: false }  # {field} = the source record's value
-    unique: [name, Company]   # while a record holds these values: "(copy 2)", "(copy 3)", ...
-    focus: name               # the copy opens in edit with this input focused and selected
+    defaults: { name: "{name} (copy)", active: false } # {field} = the source record's value
+    unique: [name, Company] # while a record holds these values: "(copy 2)", "(copy 3)", ...
+    focus: name # the copy opens in edit with this input focused and selected
 ```
 
-A template is text, so it is only a value for a `string` / `text` field, and each placeholder names a
-field of the entity (no `relation.field` paths). `unique:` lists fields and to-one relations - usually
-the fields of the entity's `duplicate` check - and at least one of them must carry a template, since
-that is the value being numbered: a value ending in `)` gets the number inside it (`(copy 2)`), any
-other value gets ` (2)` appended. The server copies the record and numbers it inside one transaction
-that holds the source locked (`POST .../{id}/duplicate`, #8752), so two users duplicating the same
-record at the same moment get two different names (at most 50 tries; past them the create decides).
-`focus:` names a field with an input.
+A template is text, so it is only a value for a `string` / `text` field, and each placeholder names a field of the entity (no `relation.field` paths). `unique:` lists fields and to-one relations - usually the fields of the entity's `duplicate` check - and at least one of them must carry a template, since that is the value being numbered: a value ending in `)` gets the number inside it (`(copy 2)`), any other value gets ` (2)` appended. The server copies the record and numbers it inside one transaction that holds the source locked (`POST .../{id}/duplicate`, #8752), so two users duplicating the same record at the same moment get two different names (at most 50 tries; past them the create decides). `focus:` names a field with an input.
 
-**Copy a picked document's lines on a plain create (`createItems:`):** a `generates:` create-from
-copies the source's lines (`items:`) only through its button on the SOURCE. When the same document is
-also created on its own - the New form, or a `POST` - with the source picked in a to-one relation,
-declare on the entity which lines that create copies:
+**Copy a picked document's lines on a plain create (`createItems:`):** a `generates:` create-from copies the source's lines (`items:`) only through its button on the SOURCE. When the same document is also created on its own - the New form, or a `POST` - with the source picked in a to-one relation, declare on the entity which lines that create copies:
 
 ```yaml
 - name: VatProtocol
   relations:
-    - { name: PurchaseInvoice, kind: manyToOne, to: PurchaseInvoice }   # add `model:` when another model owns it
+    - { name: PurchaseInvoice, kind: manyToOne, to: PurchaseInvoice } # add `model:` when another model owns it
   createItems:
-    via: PurchaseInvoice          # the to-one of THIS entity naming the source document
-    from: PurchaseInvoiceItem     # the source document's line entity
-    to: VatProtocolItem           # this entity's own line entity (its composition child)
-    map: { name: name, quantity: quantity, price: price }   # line property <- source line property
-    defaults: { note: copied }    # optional: `now` or a literal
+    via: PurchaseInvoice # the to-one of THIS entity naming the source document
+    from: PurchaseInvoiceItem # the source document's line entity
+    to: VatProtocolItem # this entity's own line entity (its composition child)
+    map: { name: name, quantity: quantity, price: price } # line property <- source line property
+    defaults: { note: copied } # optional: `now` or a literal
 ```
 
-`from` / `to` / `map` / `defaults` are the vocabulary of `generates: items:`, with the same naming
-convention: `from` holds a to-one named after the source document, `to` a composition named after this
-entity (never listed in `map` - the copy sets it). A cross-model `via` (`model:`) reads the lines from
-the owner model, as `fromUses:` does. The server copies inside the create: the header and its lines are
-one transaction (a line the target refuses takes the header back, and the 400 names the source line),
-each line is written through its own repository (checks, events, the header's totals), and the lines
-stay ordinary editable lines. A create naming no source copies nothing; a later update copies nothing.
-Only a create through the entity's controllers copies - a `generates:` run, an import or a Duplicate
-brings its own lines and is not copied into, so keep the create-from's `items:` beside this block. A
-line the caller posts after the create is one more line beside the copied ones. Not supported here:
-`where`, `refuse`, `backLink`, `fromReport` (they belong to the `generates:` button), and a
-`relation.field` map source.
+`from` / `to` / `map` / `defaults` are the vocabulary of `generates: items:`, with the same naming convention: `from` holds a to-one named after the source document, `to` a composition named after this entity (never listed in `map` - the copy sets it). A cross-model `via` (`model:`) reads the lines from the owner model, as `fromUses:` does. The server copies inside the create: the header and its lines are one transaction (a line the target refuses takes the header back, and the 400 names the source line), each line is written through its own repository (checks, events, the header's totals), and the lines stay ordinary editable lines. A create naming no source copies nothing; a later update copies nothing. Only a create through the entity's controllers copies - a `generates:` run, an import or a Duplicate brings its own lines and is not copied into, so keep the create-from's `items:` beside this block. A
+line the caller posts after the create is one more line beside the copied ones. Not supported here: `where`, `refuse`, `backLink`, `fromReport` (they belong to the `generates:` button), and a `relation.field` map source.
 
-**Control order (`order:`):** by default the generated UI controls (form inputs, list columns, detail
-rows) follow the declaration order - all fields first, then the to-one relations, so relations end up
-last. Give an entity an `order:` list of property names to sequence them explicitly, interleaving
-fields and relations for a better form layout:
+**Control order (`order:`):** by default the generated UI controls (form inputs, list columns, detail rows) follow the declaration order - all fields first, then the to-one relations, so relations end up last. Give an entity an `order:` list of property names to sequence them explicitly, interleaving fields and relations for a better form layout:
 
 ```yaml
 - name: SalesInvoiceItem
@@ -131,199 +71,86 @@ fields and relations for a better form layout:
   relations: [ ... ]
 ```
 
-Names match the field / relation names (case-insensitive). A **partial** order is fine - any property
-not listed keeps its default position and is appended after the listed ones. System properties
-(`ProcessId`, `ProcessIds`, audit columns) need not be listed. Every listed name must be a real field or relation of
-the entity.
+Names match the field / relation names (case-insensitive). A **partial** order is fine - any property not listed keeps its default position and is appended after the listed ones. System properties (`ProcessId`, `ProcessIds`, audit columns) need not be listed. Every listed name must be a real field or relation of the entity.
 
-**List columns (`list:`):** `order:` sequences the form, the list and the detail rows together, but a
-document wants its form in data-entry order and its list in scanning order. Give the entity a `list:`
-to set the list tables apart - it is the **exact** column set and order of every generated list (the
-power list (masters included), the my / partner lists, a composition child's register, a `related:`
-register without `show:`, and the export), and it overrides each property's `major` for the list:
+**List columns (`list:`):** `order:` sequences the form, the list and the detail rows together, but a document wants its form in data-entry order and its list in scanning order. Give the entity a `list:` to set the list tables apart - it is the **exact** column set and order of every generated list (the power list (masters included), the my / partner lists, a composition child's register, a `related:` register without `show:`, and the export), and it overrides each property's `major` for the list:
 
 ```yaml
 - name: SalesInvoice
-  order: [Id, Number, Date, Due, Customer, Company, Currency, PaymentMethod, BankAccount]   # the form
-  list:  [Number, Date, Customer, Total, Balance, Due, Status]                             # the list
+  order: [Id, Number, Date, Due, Customer, Company, Currency, PaymentMethod, BankAccount] # the form
+  list: [Number, Date, Customer, Total, Balance, Due, Status] # the list
 ```
 
-An `audit: true` entity may list its audit columns too - `CreatedAt`, `CreatedBy`, `UpdatedAt`, `UpdatedBy` - for
-who created a row and when (`list: [subject, Status, CreatedAt, CreatedBy]`); on an entity without `audit: true` they
-are refused, naming the flag.
+An `audit: true` entity may list its audit columns too - `CreatedAt`, `CreatedBy`, `UpdatedAt`, `UpdatedBy` - for who created a row and when (`list: [subject, Status, CreatedAt, CreatedBy]`); on an entity without `audit: true` they are refused, naming the flag.
 
-Names match like `order:` (case-insensitive, no name twice) and must be a field, a `manyToOne` /
-`oneToOne` / `subset` relation, or the `Name` a `label:` generates. A `oneToMany` / `manyToMany` has no
-column of its own, but a list may show its child rows by a path of one hop, `list: [name, skills.skill]`.
-That column is empty for a user who may not read the child rows, or the record they point at. Without `list:` the list shows the `major` properties (every one unless `major: false`) in
-control order, as before.
+Names match like `order:` (case-insensitive, no name twice) and must be a field, a `manyToOne` / `oneToOne` / `subset` relation, or the `Name` a `label:` generates. A `oneToMany` / `manyToMany` has no column of its own, but a list may show its child rows by a path of one hop, `list: [name, skills.skill]`. That column is empty for a user who may not read the child rows, or the record they point at. Without `list:` the list shows the `major` properties (every one unless `major: false`) in control order, as before.
 
-**Default row order (`orderBy:` on an entity):** `list:` says WHICH columns a list shows, `order:` the
-sequence of the form's controls - neither says anything about the order of the ROWS, which without
-`orderBy:` is the primary key's, so the order of creation (a chart of accounts reads "mixed"). Name the
-properties the rows sort by, each optionally with a direction; rows with equal values follow the
-primary key:
+**Default row order (`orderBy:` on an entity):** `list:` says WHICH columns a list shows, `order:` the sequence of the form's controls - neither says anything about the order of the ROWS, which without `orderBy:` is the primary key's, so the order of creation (a chart of accounts reads "mixed"). Name the properties the rows sort by, each optionally with a direction; rows with equal values follow the primary key:
 
 ```yaml
 - name: Account
-  orderBy: [number]                            # ascending; a single property needs no list
+  orderBy: [number] # ascending; a single property needs no list
 - name: SalesInvoice
   orderBy: [{ field: date, dir: desc }, number]
 ```
 
-Members are fields or to-one relations of the entity (a relation orders by its foreign key), matched
-like `order:`, no name twice, `dir` is `asc` (the default) or `desc`. It becomes the `ORDER BY` of the
-entity's list endpoint - so it is also the sibling order of a `hierarchy:` tree and the option order of
-every picker that targets the entity, which otherwise sorts its options by display text. A user's
-header click still re-sorts the list; `orderBy:` is only the default.
+Members are fields or to-one relations of the entity (a relation orders by its foreign key), matched like `order:`, no name twice, `dir` is `asc` (the default) or `desc`. It becomes the `ORDER BY` of the entity's list endpoint - so it is also the sibling order of a `hierarchy:` tree and the option order of every picker that targets the entity, which otherwise sorts its options by display text. A user's header click still re-sorts the list; `orderBy:` is only the default.
 
-**Display labels (`label:` on an entity):** `label: "{number} - {date|yyyy MMMM} - {Customer.name}"`
-generates a stored, read-only `Name` property recomputed on every write - lookups and dropdowns
-then show it everywhere. Tokens: own fields or ONE-hop to-one relation properties; `|format` is a
-date pattern for temporal values - a `month` field's `YYYY-MM` string formats through it too
-(`{period|yyyy MMMM}` renders "2026 July"); deeper paths are rejected - compose by referencing the
-related entity's own generated label (`{Parent.Name}`). Not allowed next to an authored `name` field, and
-a token must never reference a `sensitive` field. Prefer a label for every document-ish entity a
-user will pick in a dropdown (a raw id is what renders otherwise). The record page is titled with
-the record's label ("Acme Ltd / 2026-001"), with the entity name as a muted caption above it; without
-a `label:` (or a `Number` field) the page keeps the entity name as its title.
+**Display labels (`label:` on an entity):** `label: "{number} - {date|yyyy MMMM} - {Customer.name}"` generates a stored, read-only `Name` property recomputed on every write - lookups and dropdowns then show it everywhere. Tokens: own fields or ONE-hop to-one relation properties; `|format` is a date pattern for temporal values - a `month` field's `YYYY-MM` string formats through it too (`{period|yyyy MMMM}` renders "2026 July"); deeper paths are rejected - compose by referencing the related entity's own generated label (`{Parent.Name}`). Not allowed next to an authored `name` field, and a token must never reference a `sensitive` field. Prefer a label for every document-ish entity a user will pick in a dropdown (a raw id is what renders otherwise). The record page is titled with the record's label ("Acme Ltd / 2026-001"), with the entity name as a muted caption above it; without a `label:` (or a `Number` field) the page keeps the entity name as its title.
 
-**The line under the record page's title (`subtitle:` on an entity):** `subtitle: [dueDate, customer]`
-declares the values printed under the title, in order, joined with " · ", each with its field's label
-as the tooltip. An entry is an own field or a to-one relation (shown by its option label), printed as
-every other surface prints it (dates by the instance pattern, a dropdown by its label, a number per its
-type); an empty value is skipped. Refused: an unknown name, the primary key, a collection path or a
-to-many relation, a field with `visibleWhen:` (the line has no per-status gate), a name twice, and more
-than four entries. Without `subtitle:` there is no line - the page no longer picks the `major` fields.
+**The line under the record page's title (`subtitle:` on an entity):** `subtitle: [dueDate, customer]` declares the values printed under the title, in order, joined with " · ", each with its field's label as the tooltip. An entry is an own field or a to-one relation (shown by its option label), printed as every other surface prints it (dates by the instance pattern, a dropdown by its label, a number per its type); an empty value is skipped. Refused: an unknown name, the primary key, a collection path or a to-many relation, a field with `visibleWhen:` (the line has no per-status gate), a name twice, and more than four entries. Without `subtitle:` there is no line - the page no longer picks the `major` fields.
 
-**Banners on the record page (`banners:` on an entity):** a sentence the record page shows above the
-form while the record - or the latest of its related rows - needs attention, with the action that
-fixes it:
+**Banners on the record page (`banners:` on an entity):** a sentence the record page shows above the form while the record - or the latest of its related rows - needs attention, with the action that fixes it:
 
 ```yaml
 banners:
-  - text: "The last shipment failed: {failure}"   # required
-    variant: negative                              # information | warning | negative, default information
+  - text: "The last shipment failed: {failure}" # required
+    variant: negative # information | warning | negative, default information
     related: { entity: Shipment, row: latest, when: "status == FAILED" }
-    action: RetryShipment                          # optional
+    action: RetryShipment # optional
   - text: "This order is on hold."
     variant: warning
     when: "status == ON_HOLD"
 ```
 
-An entry needs `when`, `related`, or both, and both must hold. `when:` reads the record's own fields and
-to-one relations with the `visibleWhen` grammar (status names resolve). `related:` names one of the
-entity's own `related:` registers (by `entity`, plus `via` when several), never one from another model;
-`row: latest` tests only the row with the highest key, `row: any` holds when any row matches, and its
-`when:` (required) reads the source's own fields, its status names resolved in the source's terms. The
-subject row is the matched related row, else the record: `{field}` placeholders name its own fields (a
-date prints in the instance format; a relation or an unknown name is refused), and `action:` must be an
-action, transition or generates whose `forEntity` is the subject's entity - shown as an outline button
-only while the subject's status guard and roles offer it. Banners render in declared order and refresh
-after every action: in preview only on a form page, and on the page of a `function: Document` entity
-on the saved document in preview and in edit, where a document offers its actions. UI-only, like `visibleWhen`: a banner decides what the page says,
-never what the server allows.
+An entry needs `when`, `related`, or both, and both must hold. `when:` reads the record's own fields and to-one relations with the `visibleWhen` grammar (status names resolve). `related:` names one of the entity's own `related:` registers (by `entity`, plus `via` when several), never one from another model; `row: latest` tests only the row with the highest key, `row: any` holds when any row matches, and its `when:` (required) reads the source's own fields, its status names resolved in the source's terms. The subject row is the matched related row, else the record: `{field}` placeholders name its own fields (a date prints in the instance format; a relation or an unknown name is refused), and `action:` must be an action, transition or generates whose `forEntity` is the subject's entity - shown as an outline button only while the subject's status guard and roles offer it. Banners render in declared order and refresh
+after every action: in preview only on a form page, and on the page of a `function: Document` entity on the saved document in preview and in edit, where a document offers its actions. UI-only, like `visibleWhen`: a banner decides what the page says, never what the server allows.
 
-**Personal surfaces (`identity` / `personal` / `sensitive`):** an entity representing the person
-declares `identity: <string field>` (conventionally the unique e-mail matched against the login
-username; it is stored trimmed and lower-cased, so `unique: true` on it refuses the same address
-in another case, and its `normalize:` may not list `upper` or `strip`). A record-owning to-one relation to it may declare `personal: true` (at most one per
-entity, target must declare `identity`; never on a composition parent - children inherit the
-scope through their parent). The entity then gets an ADDITIONAL generated `<Entity>MyController`
-scoped to the logged-in user: reads filtered to the mapped identity record, the owner FK forced
-server-side on writes, foreign records 404. A field marked `sensitive: true` (not the PK, the
-identity field, or the owner FK) is stripped from personal responses and ignored on personal
-writes - use it for billing rates and amounts the person must not see. Add `personalReadOnly: true`
-alongside `personal: true` to make the personal surface **see-only**: the generated `MyController`
-serves the scoped reads but its create/update/delete return **403**, and the my pages render no
-write affordance at all - no New on the list, no Save/Delete on the form or the document, and no
-Add on a child panel or on the document's items - for records the owner may view but never author
-(a leave-balance account, a payslip); the regular (power) controller still writes them normally.
-The regular controller is unaffected. The same key on a CHILD's **composition** relation makes only
-that child's inherited surface see-only while the parent it inherits the scope from stays writable -
-the scope still comes from the parent, the writes do not - which is the shape of a header the person
-authors whose lines only an engine writes (a leave request whose day rows a delegate charges against
-an entitlement): the child's `MyController` 403s and the parent's my/document page renders no Add on
-that items panel, no row actions and no Add on that child panel. It is refused anywhere it would be
-carried nowhere - on a plain association, on a second composition, or on a child whose master has no
-personal surface to inherit. Sensitivity propagates to derived fields automatically: a rollup target (`op: sum` /
-`latest`) whose `of:` child field is sensitive, and an `aggregate: true` master field fed by a
-same-named sensitive item field, are treated as sensitive whenever their entity has a personal
-surface (own `personal:` relation, or scope inherited through a composition parent chain) - the
-total of a hidden value never travels the personal wire, without the author having to remember to
-mark it.
+**Personal surfaces (`identity` / `personal` / `sensitive`):** an entity representing the person declares `identity: <string field>` (conventionally the unique e-mail matched against the login username; it is stored trimmed and lower-cased, so `unique: true` on it refuses the same address in another case, and its `normalize:` may not list `upper` or `strip`). A record-owning to-one relation to it may declare `personal: true` (at most one per entity, target must declare `identity`; never on a composition parent - children inherit the scope through their parent). The entity then gets an ADDITIONAL generated `<Entity>MyController` scoped to the logged-in user: reads filtered to the mapped identity record, the owner FK forced server-side on writes, foreign records 404. A field marked `sensitive: true` (not the PK, the identity field, or the owner FK) is stripped from personal responses and ignored on personal
+writes - use it for billing rates and amounts the person must not see. Add `personalReadOnly: true` alongside `personal: true` to make the personal surface **see-only**: the generated `MyController` serves the scoped reads but its create/update/delete return **403**, and the my pages render no write affordance at all - no New on the list, no Save/Delete on the form or the document, and no Add on a child panel or on the document's items - for records the owner may view but never author (a leave-balance account, a payslip); the regular (power) controller still writes them normally. The regular controller is unaffected. The same key on a CHILD's **composition** relation makes only that child's inherited surface see-only while the parent it inherits the scope from stays writable - the scope still comes from the parent, the writes do not - which is the shape of a header the person authors whose lines only an engine writes (a leave request whose day rows a delegate charges against
+an entitlement): the child's `MyController` 403s and the parent's my/document page renders no Add on that items panel, no row actions and no Add on that child panel. It is refused anywhere it would be carried nowhere - on a plain association, on a second composition, or on a child whose master has no personal surface to inherit. Sensitivity propagates to derived fields automatically: a rollup target (`op: sum` / `latest`) whose `of:` child field is sensitive, and an `aggregate: true` master field fed by a same-named sensitive item field, are treated as sensitive whenever their entity has a personal surface (own `personal:` relation, or scope inherited through a composition parent chain) - the total of a hidden value never travels the personal wire, without the author having to remember to mark it.
 
-**One record per member of the tenant (`members:`):** where the tenant's users come from the
-platform's provisioning API, the identity entity may declare that its record is made for every member,
-so nobody has to type an Employee (a Contact, a Customer user) before the person's personal pages work:
+**One record per member of the tenant (`members:`):** where the tenant's users come from the platform's provisioning API, the identity entity may declare that its record is made for every member, so nobody has to type an Employee (a Contact, a Customer user) before the person's personal pages work:
 
 ```yaml
 - name: Employee
-  identity: username                     # the key: the member's e-mail, lower-cased
+  identity: username # the key: the member's e-mail, lower-cased
   fields:
-    - { name: username, type: string, required: true, unique: true }   # unique is required here
-    - { name: name,     type: string, required: true }
-    - { name: email,    type: string }
-    - { name: active,   type: boolean, defaultValue: "true" }
+    - { name: username, type: string, required: true, unique: true } # unique is required here
+    - { name: name, type: string, required: true }
+    - { name: email, type: string }
+    - { name: active, type: boolean, defaultValue: "true" }
   members:
-    create: [signIn, snapshot]           # the member's sign-in, and/or the users snapshot reporting them
-    set: { email: "{email}", name: "{name|email}" }   # the name claim of the sign-in, else the e-mail
-    removed: { set: { active: false } }  # a member the snapshot reports removed - never a delete
-    forget:                              # the erasure of the person: blank them, keep the row
+    create: [signIn, snapshot] # the member's sign-in, and/or the users snapshot reporting them
+    set: { email: "{email}", name: "{name|email}" } # the name claim of the sign-in, else the e-mail
+    removed: { set: { active: false } } # a member the snapshot reports removed - never a delete
+    forget: # the erasure of the person: blank them, keep the row
       set: { username: "{erased}", name: "{erased}", email: null }
 ```
 
-`create:` lists `signIn` and/or `snapshot`; the identity field gets the member's lower-cased e-mail and
-must be `unique: true`. Exactly one record per member: a repeated sign-in or snapshot, and two first
-sign-ins at once, make no second one, and a record that already carries that identity (typed by hand,
-in any case) is adopted and never overwritten. `set:` values are literals of the field's type, `null`,
-or a member fact on a text field - `{email}`, `{name}` (the identity token's name claim, sign-in only),
-`{name|email}` (the first that has a value); a relation is not set here (it takes its `init:`), and the
-entity's defaults and checks apply as on any create. `removed:` and `forget:` write only the fields they
-name (literals or `null`; `forget:` also `{erased}`, a text placeholder unique to the record) and never
-delete; `forget:` must name the identity field, whose value is the person's address. Without the
+`create:` lists `signIn` and/or `snapshot`; the identity field gets the member's lower-cased e-mail and must be `unique: true`. Exactly one record per member: a repeated sign-in or snapshot, and two first sign-ins at once, make no second one, and a record that already carries that identity (typed by hand, in any case) is adopted and never overwritten. `set:` values are literals of the field's type, `null`, or a member fact on a text field - `{email}`, `{name}` (the identity token's name claim, sign-in only), `{name|email}` (the first that has a value); a relation is not set here (it takes its `init:`), and the entity's defaults and checks apply as on any create. `removed:` and `forget:` write only the fields they name (literals or `null`; `forget:` also `{erased}`, a text placeholder unique to the record) and never delete; `forget:` must name the identity field, whose value is the person's address. Without the
 provisioning API nothing calls the generated handler, so an instance with plain logins is unchanged.
 
-**Partner surfaces (`partner: true`):** the exact mirror of `personal:` for EXTERNAL parties
-(customers, suppliers) on the Partner shell (`/services/web/partner/`). A record-owning to-one
-relation to a partner entity that declares `identity` (Customer / Supplier carry `identity: email`)
-may declare `partner: true` (at most one per entity; never on a composition parent - children
-inherit the scope). The entity gets an ADDITIONAL generated `<Entity>PartnerController` scoped to
-the logged-in external partner (reads filtered to the mapped identity record, the owner FK forced
-server-side on writes) and its perspective registers on the disjoint
-`application-partner-perspectives` extension point. Access is gated by the IdP roles
-(`Customer`/`Supplier`/`Partner`) - the same login pool as staff, restricted roles; the row-level
-scope is what `partner:` adds (a role alone cannot tell one customer's rows from another's). An
-entity can carry BOTH `personal:` (staff owner) and `partner:` (external owner) at once. `sensitive:`
-fields are stripped from the partner surface too.
+**Partner surfaces (`partner: true`):** the exact mirror of `personal:` for EXTERNAL parties (customers, suppliers) on the Partner shell (`/services/web/partner/`). A record-owning to-one relation to a partner entity that declares `identity` (Customer / Supplier carry `identity: email`) may declare `partner: true` (at most one per entity; never on a composition parent - children inherit the scope). The entity gets an ADDITIONAL generated `<Entity>PartnerController` scoped to the logged-in external partner (reads filtered to the mapped identity record, the owner FK forced server-side on writes) and its perspective registers on the disjoint `application-partner-perspectives` extension point. Access is gated by the IdP roles (`Customer`/`Supplier`/`Partner`) - the same login pool as staff, restricted roles; the row-level scope is what `partner:` adds (a role alone cannot tell one customer's rows from another's). An
+entity can carry BOTH `personal:` (staff owner) and `partner:` (external owner) at once. `sensitive:` fields are stripped from the partner surface too.
 
-**A "Mine" filter on the standard list (`owner: true`):** a business register whose rows belong to a
-person - a sales rep's quotations, leads and opportunities, a buyer's RFQs, an agent's tickets - marks
-its to-one relation to the identity entity `owner: true` (at most one per entity; the target must
-declare `identity`). The entity's own list then offers an **All / Mine** toggle (All by default), and
-its controller answers `?mine=true` on the list, the count and the search with the caller's rows only -
-an empty list for a user no identity record maps. The controller and its roles are unchanged and no
-personal surface is generated. Use it, not `personal: true`, for a business register: `personal:` is
-employee self-service in the Personal shell (own leave, timesheets, expense claims, payslips) and adds a
-second controller through which the owner writes. The two may sit on the same relation.
+**A "Mine" filter on the standard list (`owner: true`):** a business register whose rows belong to a person - a sales rep's quotations, leads and opportunities, a buyer's RFQs, an agent's tickets - marks its to-one relation to the identity entity `owner: true` (at most one per entity; the target must declare `identity`). The entity's own list then offers an **All / Mine** toggle (All by default), and its controller answers `?mine=true` on the list, the count and the search with the caller's rows only - an empty list for a user no identity record maps. The controller and its roles are unchanged and no personal surface is generated. Use it, not `personal: true`, for a business register: `personal:` is employee self-service in the Personal shell (own leave, timesheets, expense claims, payslips) and adds a second controller through which the owner writes. The two may sit on the same relation.
 
-**Multilingual entities (`multilingual: true`):** the entity's translatable (string-typed) properties
-may carry per-language values in a sibling `<TABLE>_LANG` table (generated automatically by the schema
-layer: `GUID, Id, <PascalCase translatable columns>, Language`). Every read of the generated Java
-repository overlays the translated values for the caller's `Accept-Language` - the Harmonia shell's
-Region & Language setting sends the user's choice on every call. The languages the STACK supports are
-a platform concern (`DIRIGIBLE_APPLICATION_LANGUAGES`, default `en`, tenant-overridable) - never defined per module.
-The top-level `languages:` only declares which languages THIS module provides translations for; the
-application shell warns about modules missing a platform language, and untranslated content falls
-back to the default language. Author translations as seeds with a `language:` code (see seeds). A
-language code - a seed's `language:` and every `languages:` entry - is two lower-case letters (`bg`,
-ISO 639-1); anything else (`fil`, `BG`, `bg-BG`) is refused. The application never edits a
-translation: a save that changes a translated value in that language is refused (409), so translated
-reference data a user must not change is best declared `systemWritten: true`; deleting a record removes
-its translations. Typical for nomenclatures:
+**Multilingual entities (`multilingual: true`):** the entity's translatable (string-typed) properties may carry per-language values in a sibling `<TABLE>_LANG` table (generated automatically by the schema layer: `GUID, Id, <PascalCase translatable columns>, Language`). Every read of the generated Java repository overlays the translated values for the caller's `Accept-Language` - the Harmonia shell's Region & Language setting sends the user's choice on every call. The languages the STACK supports are a platform concern (`DIRIGIBLE_APPLICATION_LANGUAGES`, default `en`, tenant-overridable) - never defined per module. The top-level `languages:` only declares which languages THIS module provides translations for; the application shell warns about modules missing a platform language, and untranslated content falls back to the default language. Author translations as seeds with a `language:` code (see seeds). A
+language code - a seed's `language:` and every `languages:` entry - is two lower-case letters (`bg`, ISO 639-1); anything else (`fil`, `BG`, `bg-BG`) is refused. The application never edits a translation: a save that changes a translated value in that language is refused (409), so translated reference data a user must not change is best declared `systemWritten: true`; deleting a record removes its translations. Typical for nomenclatures:
 
 ```yaml
-languages: [en, bg]        # top level: the languages this module PROVIDES translations for
+languages: [en, bg] # top level: the languages this module PROVIDES translations for
 entities:
   - name: UoM
     kind: setting
@@ -333,13 +160,7 @@ entities:
       - { name: name, type: string, required: true, length: 100 }
 ```
 
-**A key is not a label (`translatable: false`).** On a multilingual entity EVERY string property is
-translatable, which is right for a label and wrong for a **key** - a code a posting's determination
-rule matches on, a business key an arrival resolves a relation by. Translating a key breaks the match
-with no symptom: the read overlay hands the UI the translated value, saving the row writes it back
-into the base column, and from then on nothing matches the literal the model was authored with. Mark
-such a field `translatable: false` and it gets no language column at all, so there is nothing to
-overlay - in a read, in a report column, or in a translation seed:
+**A key is not a label (`translatable: false`).** On a multilingual entity EVERY string property is translatable, which is right for a label and wrong for a **key** - a code a posting's determination rule matches on, a business key an arrival resolves a relation by. Translating a key breaks the match with no symptom: the read overlay hands the UI the translated value, saving the row writes it back into the base column, and from then on nothing matches the literal the model was authored with. Mark such a field `translatable: false` and it gets no language column at all, so there is nothing to overlay - in a read, in a report column, or in a translation seed:
 
 ```yaml
 entities:
@@ -348,25 +169,15 @@ entities:
     multilingual: true
     fields:
       - { name: id, type: integer, primaryKey: true, generated: true }
-      - { name: name, type: string }                                  # a label - translated
-      - { name: documentType, type: string, translatable: false }      # a key - never translated
+      - { name: name, type: string } # a label - translated
+      - { name: documentType, type: string, translatable: false } # a key - never translated
 ```
 
-Generation REFUSES a rule `match:` column and an arrival lookup `by:` field that is translated, naming
-this marker; and it refuses the marker itself where it cannot mean anything (a non-multilingual entity,
-a non-string field).
+Generation REFUSES a rule `match:` column and an arrival lookup `by:` field that is translated, naming this marker; and it refuses the marker itself where it cannot mean anything (a non-multilingual entity, a non-string field).
 
-**Shared-shell grouping:** `group: <id>` on an entity makes its generated perspective appear under
-that navigation group in the **shared** application shell (the platform dashboard that aggregates
-`application-perspectives`), so several projects show up as one grouped app instead of separate
-shells. The project's own standalone shell is unaffected. The group ids are defined once (e.g. in a
-dedicated navigation-groups project that exports `getPerspectiveGroup()` for each id) - the entity
-only references the id (e.g. `group: master-data`).
+**Shared-shell grouping:** `group: <id>` on an entity makes its generated perspective appear under that navigation group in the **shared** application shell (the platform dashboard that aggregates `application-perspectives`), so several projects show up as one grouped app instead of separate shells. The project's own standalone shell is unaffected. The group ids are defined once (e.g. in a dedicated navigation-groups project that exports `getPerspectiveGroup()` for each id) - the entity only references the id (e.g. `group: master-data`).
 
-A group's `label` is its English text. To show it in the user's language, the group names a
-translation key the same way a custom action does, `translation: { key: '<project>:<path>' }`, and
-the navigation-groups project ships that key in its own `i18n/<locale>/*.json` catalogs. The key
-must be fully qualified: its project part is the catalog namespace the shell loads.
+A group's `label` is its English text. To show it in the user's language, the group names a translation key the same way a custom action does, `translation: { key: '<project>:<path>' }`, and the navigation-groups project ships that key in its own `i18n/<locale>/*.json` catalogs. The key must be fully qualified: its project part is the catalog namespace the shell loads.
 
 ```javascript
 // base-nav-hr/configs/hr-group.js
@@ -382,10 +193,7 @@ A group that names no key, or a key the active language's catalog lacks, shows i
 
 ### function - the entity's presentation role (explicit template selection)
 
-**Use when:** you want to state *explicitly* how an entity (or a field / relation) is presented, instead
-of relying on structure or naming. `function` is optional and **authoritative when set**; when absent,
-the role is still inferred (composition structure, `kind: setting`, an `*Item`-named child), so nothing
-existing breaks.
+**Use when:** you want to state *explicitly* how an entity (or a field / relation) is presented, instead of relying on structure or naming. `function` is optional and **authoritative when set**; when absent, the role is still inferred (composition structure, `kind: setting`, an `*Item`-named child), so nothing existing breaks.
 
 **Entity `function`** picks the UI template:
 
@@ -401,28 +209,20 @@ existing breaks.
 | `Attachment` | uploaded files of the master (a composition child; file metadata columns injected) | - |
 | `Snapshot` | generated, immutable, versioned PDF copies of a document master (minted by the process's `generateSnapshot` delegate; served read-only) | - |
 
-A `function: Snapshot` child may declare the **render language** of its minted copies: a literal
-`language: bg`, or `languageFrom: <relation.field>` - a one-hop path on its document MASTER whose
-string field holds the language code (`languageFrom: customer.language` - the customer decides the
-invoice's language). The two are mutually exclusive; absent both, the mint uses the first entry of the
-tenant's application language set. A null/blank `languageFrom` value falls back the same way.
+A `function: Snapshot` child may declare the **render language** of its minted copies: a literal `language: bg`, or `languageFrom: <relation.field>` - a one-hop path on its document MASTER whose string field holds the language code (`languageFrom: customer.language` - the customer decides the invoice's language). The two are mutually exclusive; absent both, the mint uses the first entry of the tenant's application language set. A null/blank `languageFrom` value falls back the same way.
 
-It may also declare the **name** its copies are stored under - `fileName:`, a pattern of literals and
-`{token}` interpolations resolved on the same document MASTER (see "naming a rendered document" below).
-Absent one, the name is the document's own number, or `<Entity> <id>` when it has none, plus the
-version.
+It may also declare the **name** its copies are stored under - `fileName:`, a pattern of literals and `{token}` interpolations resolved on the same document MASTER (see "naming a rendered document" below). Absent one, the name is the document's own number, or `<Entity> <id>` when it has none, plus the version.
 
 ```yaml
   - name: SalesInvoiceCopy
     function: Snapshot
-    languageFrom: customer.language      # the master's relation . a string field of its target
+    languageFrom: customer.language # the master's relation . a string field of its target
     fileName: "{number}_{date:yyyyMMdd}_{company.shortName|company.name}"
     relations:
       - { name: salesInvoice, kind: manyToOne, to: SalesInvoice, composition: true }
 ```
 
-**Field `function`:** `DocumentTitle` (the document's title/number). **Relation `function`:**
-`EntityStatus` (the read-only status badge, valid on any entity).
+**Field `function`:** `DocumentTitle` (the document's title/number). **Relation `function`:** `EntityStatus` (the read-only status badge, valid on any entity).
 
 ```yaml
 entities:
@@ -433,36 +233,22 @@ entities:
       - { name: number, type: string, function: DocumentTitle }
     relations:
       - { name: Status, kind: manyToOne, to: TimesheetStatus, function: EntityStatus, init: 1 }
-  - name: EmployeeTimesheet          # the items - no "*Item" name needed
+  - name: EmployeeTimesheet # the items - no "*Item" name needed
     function: DocumentItem
     relations:
       - { name: ProjectTimesheet, kind: manyToOne, to: ProjectTimesheet, composition: true, required: true }
 ```
 
-**Rules:** a `DocumentItem` must be a composition child; a `Document` must resolve a line-items child
-(a `DocumentItem`/`*Item` child, or a single composition child). Prefer `function` over the legacy
-`*Item` naming and the `documentTitle`/`kind: setting` flags (still accepted); `documentStatus` was
-renamed and is now REJECTED with a migration message - use `function: EntityStatus` on the status relation.
-`Calendar` is **available** (see the **views** section below). The values `Board` / `Gantt` /
-`Timeline` are reserved for upcoming templates and are recognised but rejected with a clear
-"not yet available" message until those templates ship.
+**Rules:** a `DocumentItem` must be a composition child; a `Document` must resolve a line-items child (a `DocumentItem`/`*Item` child, or a single composition child). Prefer `function` over the legacy `*Item` naming and the `documentTitle`/`kind: setting` flags (still accepted); `documentStatus` was renamed and is now REJECTED with a migration message - use `function: EntityStatus` on the status relation. `Calendar` is **available** (see the **views** section below). The values `Board` / `Gantt` / `Timeline` are reserved for upcoming templates and are recognised but rejected with a clear "not yet available" message until those templates ship.
 
-**`documentItemsLayout: chat` - render the items as a conversation thread.** On a document master, set
-`documentItemsLayout: chat` to render its line-items child as a chat thread (message bubbles + a
-composer to append a message) instead of the editable table - the document header, status pill, process
-tasks and print stay exactly as in a normal document. It is the shape for support cases, ticket
-conversations and comment threads. The items child must declare `audit: true` (the bubble's author and
-timestamp come from the audit `CreatedBy` / `CreatedAt`) and exactly one field with `messageBody: true`
-(the bubble text); an optional boolean field with `messageInternal: true` marks a memo as internal (a
-distinct tint, and hidden from the external partner surface). Own vs other alignment keys on the audit
-author vs the logged-in user.
+**`documentItemsLayout: chat` - render the items as a conversation thread.** On a document master, set `documentItemsLayout: chat` to render its line-items child as a chat thread (message bubbles + a composer to append a message) instead of the editable table - the document header, status pill, process tasks and print stay exactly as in a normal document. It is the shape for support cases, ticket conversations and comment threads. The items child must declare `audit: true` (the bubble's author and timestamp come from the audit `CreatedBy` / `CreatedAt`) and exactly one field with `messageBody: true` (the bubble text); an optional boolean field with `messageInternal: true` marks a memo as internal (a distinct tint, and hidden from the external partner surface). Own vs other alignment keys on the audit author vs the logged-in user.
 
 ```yaml
 - name: Case
   function: Document
   documentItemsLayout: chat
   fields:
-    - { name: id,      type: integer, primaryKey: true, generated: true }
+    - { name: id, type: integer, primaryKey: true, generated: true }
     - { name: subject, type: string, length: 200 }
   relations:
     - { name: Status, kind: manyToOne, to: CaseStatus, function: EntityStatus, init: 1 }
@@ -470,8 +256,8 @@ author vs the logged-in user.
   function: DocumentItem
   audit: true
   fields:
-    - { name: id,       type: integer, primaryKey: true, generated: true }
-    - { name: body,     type: text,    messageBody: true }
+    - { name: id, type: integer, primaryKey: true, generated: true }
+    - { name: body, type: text, messageBody: true }
     - { name: internal, type: boolean, messageInternal: true }
   relations:
     - { name: Case, kind: manyToOne, to: Case, composition: true, required: true }
@@ -479,53 +265,34 @@ author vs the logged-in user.
 
 ### views - calendar, range, and slots
 
-**Use when:** an entity's records read better on a time surface than in a table - appointments,
-bookings, day allocations, anything keyed by a date. Set `view:` on the entity (or `function: Calendar`,
-the role alias for `view: calendar`) and add the matching config block. The generated REST controller
-and form are reused unchanged; only the presentation differs.
+**Use when:** an entity's records read better on a time surface than in a table - appointments, bookings, day allocations, anything keyed by a date. Set `view:` on the entity (or `function: Calendar`, the role alias for `view: calendar`) and add the matching config block. The generated REST controller and form are reused unchanged; only the presentation differs.
 
-**A view is an ADDITIONAL page, never a replacement.** `view: calendar` / `range` / `slots` leave the
-entity's own layout (list / master / document) fully in place: the view becomes the landing browse page
-`/<Entity>`, the layout's own browse page moves to `/<Entity>/list`, both offer a switch to the other,
-and create / edit / preview stay the layout's own routes. So `function: Document` + `view: calendar`
-(or `view: slots`) is a valid, useful combination - the documents are browsed on a calendar, or booked
-from a slot picker, and still edited on the document page with their line items, Print and inline
-process tasks.
+**A view is an ADDITIONAL page, never a replacement.** `view: calendar` / `range` / `slots` leave the entity's own layout (list / master / document) fully in place: the view becomes the landing browse page `/<Entity>`, the layout's own browse page moves to `/<Entity>/list`, both offer a switch to the other, and create / edit / preview stay the layout's own routes. So `function: Document` + `view: calendar` (or `view: slots`) is a valid, useful combination - the documents are browsed on a calendar, or booked from a slot picker, and still edited on the document page with their line items, Print and inline process tasks.
 
-- **`view: calendar`** (or `function: Calendar`) + a `calendar:` block renders the records as events on
-  the Harmonia calendar. **`view: range`** uses the same block for start/end spans.
+- **`view: calendar`** (or `function: Calendar`) + a `calendar:` block renders the records as events on the Harmonia calendar. **`view: range`** uses the same block for start/end spans.
   ```yaml
   - name: Appointment
-    view: calendar                 # or  function: Calendar
+    view: calendar # or function: Calendar
     fields:
-      - { name: id,    type: integer, primaryKey: true, generated: true }
-      - { name: at,    type: timestamp }
+      - { name: id, type: integer, primaryKey: true, generated: true }
+      - { name: at, type: timestamp }
       - { name: until, type: timestamp }
       - { name: title, type: string, length: 200 }
     relations:
       - { name: Status, kind: manyToOne, to: AppointmentStatus, function: EntityStatus }
     calendar:
-      start: at              # date/datetime field placed on the timeline (REQUIRED)
-      end: until             # optional end field for multi-hour / multi-day events
-      title: title           # field or to-one relation labelling the event pill (default: the name/title)
-      color: Status          # field or to-one relation the event colour is keyed by (categorical)
-      scope: <relation>      # optional: a to-one relation to filter/prefill by (see below)
-      initialView: month     # month (default) | week | day
+      start: at # date/datetime field placed on the timeline (REQUIRED)
+      end: until # optional end field for multi-hour / multi-day events
+      title: title # field or to-one relation labelling the event pill (default: the name/title)
+      color: Status # field or to-one relation the event colour is keyed by (categorical)
+      scope: <relation> # optional: a to-one relation to filter/prefill by (see below)
+      initialView: month # month (default) | week | day
   ```
-  When the calendar entity is a **composition child**, it renders as an embedded calendar in its
-  master's detail pane instead of a standalone page. A `scope:` to-one relation filters the events to
-  the parent whose id arrives as `?<Scope>=<id>` and prefills that FK on create - so e.g. a timesheet's
-  day allocations show only that timesheet's entries.
+  When the calendar entity is a **composition child**, it renders as an embedded calendar in its master's detail pane instead of a standalone page. A `scope:` to-one relation filters the events to the parent whose id arrives as `?<Scope>=<id>` and prefills that FK on create - so e.g. a timesheet's day allocations show only that timesheet's entries.
 
-  When that composition child is the document's **line-items** entity, the document's items **pane** is
-  the calendar (instead of the row grid): clicking an event edits that line in the usual line dialog,
-  clicking an empty day adds one with that date preset, and Delete moves into the dialog. This is the
-  shape for a day-grained line - booked days, allocated hours. Declare it on the CHILD (`view:
-  calendar` + its `calendar:` block), never as a layout on the master; it cannot be combined with
-  `documentItemsLayout: chat`, which claims the same pane.
+  When that composition child is the document's **line-items** entity, the document's items **pane** is the calendar (instead of the row grid): clicking an event edits that line in the usual line dialog, clicking an empty day adds one with that date preset, and Delete moves into the dialog. This is the shape for a day-grained line - booked days, allocated hours. Declare it on the CHILD (`view: calendar` + its `calendar:` block), never as a layout on the master; it cannot be combined with `documentItemsLayout: chat`, which claims the same pane.
 
-- **`view: slots`** + a `slots:` block renders an appointment/booking picker (a 3-day grid of
-  selectable time slots); a free slot opens the create form prefilled with the chosen date + time.
+- **`view: slots`** + a `slots:` block renders an appointment/booking picker (a 3-day grid of selectable time slots); a free slot opens the create form prefilled with the chosen date + time.
   ```yaml
   - name: Booking
     view: slots
@@ -536,32 +303,17 @@ process tasks.
       - { name: customer, kind: manyToOne, to: Customer, required: true }
       - { name: employee, kind: manyToOne, to: Employee }
     slots:
-      start: at              # the datetime field a picked slot writes to (REQUIRED)
-      open: "08:00"          # first slot of the day (default 08:00)
-      close: "18:00"         # exclusive end of the day (default 18:00)
-      step: 30               # slot length in minutes (default 30)
-      disabledDays: [0, 6]   # weekdays always closed (0 = Sunday .. 6 = Saturday)
-      resource: employee     # optional to-one: a slot is booked per value of it
-      title: customer        # optional: what a booked slot reads as - a field, or a to-one (its label)
+      start: at # the datetime field a picked slot writes to (REQUIRED)
+      open: "08:00" # first slot of the day (default 08:00)
+      close: "18:00" # exclusive end of the day (default 18:00)
+      step: 30 # slot length in minutes (default 30)
+      disabledDays: [0, 6] # weekdays always closed (0 = Sunday .. 6 = Saturday)
+      resource: employee # optional to-one: a slot is booked per value of it
+      title: customer # optional: what a booked slot reads as - a field, or a to-one (its label)
   ```
-  A booked slot reads as its `title` (a to-one shows the referenced record's label, like
-  `calendar.title`). Without `title:` the entity's one required to-one other than `resource` is used;
-  with none or several, a booked slot reads `<Entity> #<id>` - so name `title:` whenever a booking has
-  a customer, patient or subject a user would look for.
-  The generated controllers hold every user write to what the picker offers: a timestamp start on a
-  closed weekday, outside `open`-`close` or off the `step` grid is refused 400, and a start another
-  record already holds (for the same `resource`, when declared) 409 - so do not restate the window in
-  `checks:` or as a `unique:` on the start. The window is read in the writer's time zone (the browser's,
-which the generated pages send; the server's for a REST call that names none). Every record
-  holds its slot, a cancelled one too, until it is deleted or moved. System writes (a create-from, an
-  import, a process step) are not checked.
+  A booked slot reads as its `title` (a to-one shows the referenced record's label, like `calendar.title`). Without `title:` the entity's one required to-one other than `resource` is used; with none or several, a booked slot reads `<Entity> #<id>` - so name `title:` whenever a booking has a customer, patient or subject a user would look for. The generated controllers hold every user write to what the picker offers: a timestamp start on a closed weekday, outside `open`-`close` or off the `step` grid is refused 400, and a start another record already holds (for the same `resource`, when declared) 409 - so do not restate the window in `checks:` or as a `unique:` on the start. The window is read in the writer's time zone (the browser's, which the generated pages send; the server's for a REST call that names none). Every record holds its slot, a cancelled one too, until it is deleted or moved. System writes (a create-from, an import, a process step) are not checked.
 
-**Rules:** `view` is one of `calendar` / `range` / `slots`. `calendar.start` (calendar/range) and
-`slots.start` (slots) are required and must name a declared `date`/`timestamp` field (`slots.open` /
-`close` are `HH:MM`, `step` at least 1, `resource` a declared to-one relation, `title` a declared
-field or to-one relation); `calendar.end`
-likewise when set; `calendar.title`/`color` must be a declared field or relation; `calendar.scope` a
-declared to-one relation. `function: Calendar` cannot be combined with a different `view:`.
+**Rules:** `view` is one of `calendar` / `range` / `slots`. `calendar.start` (calendar/range) and `slots.start` (slots) are required and must name a declared `date`/`timestamp` field (`slots.open` / `close` are `HH:MM`, `step` at least 1, `resource` a declared to-one relation, `title` a declared field or to-one relation); `calendar.end` likewise when set; `calendar.title`/`color` must be a declared field or relation; `calendar.scope` a declared to-one relation. `function: Calendar` cannot be combined with a different `view:`.
 
 ### permissions - roles
 
@@ -570,42 +322,20 @@ declared to-one relation. `function: Calendar` cannot be combined with a differe
 ```yaml
 permissions:
   - { role: Librarian, can: [Member:read, Member:write, Loan:create, Loan:approve] }
-  - { role: Member,    can: [Book:read] }
+  - { role: Member, can: [Book:read] }
 ```
 
-**Rules:** each token is exactly `Resource:action` (anything else is refused at parse); roles are
-deduped by name. The tokens are ENFORCED, not hints: a resource a token names is gated by the roles
-declared here rather than by the platform's convention role names. `read`/`view`/`list` grant the
-read gate, `write`/`create`/`update`/`edit`/`delete`/`manage` grant the write gate and the read gate
-with it, `*`/`all` grant both; a composition child inherits its master's grants. A grant is an
-allow-list, so if no role may write a covered entity, nothing may. `Resource` is an entity or a
-report for a gate-bearing token, and may be a process or a form for a business action like
-`Loan:approve` - such an action maps to no generated gate and is reported as an advisory, so enforce
-it in a process guard or a hand-written `custom/*.access`. An entity no token names keeps the
-convention gates unchanged, so partial coverage is fine. `exclusive: true` on an entry keeps the
-deployment's `.settings` `access.extraRoles` off every gate of the resources it names - for HR and
-payroll data the gate is then exactly the roles listed here:
-`- { role: HR, can: [Employee:write], exclusive: true }`.
+**Rules:** each token is exactly `Resource:action` (anything else is refused at parse); roles are deduped by name. The tokens are ENFORCED, not hints: a resource a token names is gated by the roles declared here rather than by the platform's convention role names. `read`/`view`/`list` grant the read gate, `write`/`create`/`update`/`edit`/`delete`/`manage` grant the write gate and the read gate with it, `*`/`all` grant both; a composition child inherits its master's grants. A grant is an allow-list, so if no role may write a covered entity, nothing may. `Resource` is an entity or a report for a gate-bearing token, and may be a process or a form for a business action like `Loan:approve` - such an action maps to no generated gate and is reported as an advisory, so enforce it in a process guard or a hand-written `custom/*.access`. An entity no token names keeps the convention gates unchanged, so partial coverage is fine. `exclusive: true` on an entry keeps the
+deployment's `.settings` `access.extraRoles` off every gate of the resources it names - for HR and payroll data the gate is then exactly the roles listed here: `- { role: HR, can: [Employee:write], exclusive: true }`.
 
-`additive: true` on an entry ADDS its role to the gates of the resources it names instead of
-replacing their convention roles - use it for a role given to people on a resource whose convention
-roles must keep working (integration clients hold them):
+`additive: true` on an entry ADDS its role to the gates of the resources it names instead of replacing their convention roles - use it for a role given to people on a resource whose convention roles must keep working (integration clients hold them):
 
 ```yaml
 permissions:
   - { role: Employee, description: "Self-service", can: [LeaveType:read, PublicHoliday:read], additive: true }
 ```
 
-`LeaveType` is then read by `<project>.LeaveType.LeaveTypeReadOnly`, `...LeaveTypeFullAccess` and
-`Employee`, and written by `...LeaveTypeFullAccess` only (`:read` grants no write; a `:write` or `:*`
-token adds the role to both gates). Only `Employee` is a role of the intent, offered to a tenant's
-people; the convention roles stay declared for integration clients and are not offered. **Never
-re-declare a convention role under `permissions:` to keep it** - that turns it into a role offered to
-people. Rules: an additive entry never removes anything - if another, non-additive entry names the
-same resource, that entry's roles replace the convention roles as always and the additive role joins
-them, and an `exclusive` entry of another role still keeps the deployment's extra roles off; one
-entry cannot be both `additive` and `exclusive` (refused at parse); a composition child takes its
-master's additive roles; a report keeps its convention read role beside the added one; an export has
+`LeaveType` is then read by `<project>.LeaveType.LeaveTypeReadOnly`, `...LeaveTypeFullAccess` and `Employee`, and written by `...LeaveTypeFullAccess` only (`:read` grants no write; a `:write` or `:*` token adds the role to both gates). Only `Employee` is a role of the intent, offered to a tenant's people; the convention roles stay declared for integration clients and are not offered. **Never re-declare a convention role under `permissions:` to keep it** - that turns it into a role offered to people. Rules: an additive entry never removes anything - if another, non-additive entry names the same resource, that entry's roles replace the convention roles as always and the additive role joins them, and an `exclusive` entry of another role still keeps the deployment's extra roles off; one entry cannot be both `additive` and `exclusive` (refused at parse); a composition child takes its master's additive roles; a report keeps its convention read role beside the added one; an export has
 no convention role, so there `additive` changes nothing.
 
 ### seeds - initial data
@@ -621,36 +351,20 @@ seeds:
       - { id: 2, name: Reference }
 ```
 
-**Rules:** `entity` must be declared; integer `id`s stay integral. A row may set a to-one relation's
-FK by the relation's authored name (e.g. `Country: 34` on a City row). A `date` is written `2026-11-02`,
-a `timestamp` `2026-11-02 10:30:00` (or `2026-11-02T10:30:00Z` for a moment in UTC), quoted or not; a
-value that is not a valid date or timestamp for its field is refused.
+**Rules:** `entity` must be declared; integer `id`s stay integral. A row may set a to-one relation's FK by the relation's authored name (e.g. `Country: 34` on a City row). A `date` is written `2026-11-02`, a `timestamp` `2026-11-02 10:30:00` (or `2026-11-02T10:30:00Z` for a moment in UTC), quoted or not; a value that is not a valid date or timestamp for its field is refused.
 
-**A status nomenclature must also classify each row with `stage:`** (`draft | live | cancelled | void`)
-— what that status MEANS to the lifecycle. It is metadata, not a column, and it is what makes an
-aggregating report count only the economically live rows instead of silently including drafts and
-voided documents. See `reports[].scope`.
+**A status nomenclature must also classify each row with `stage:`** (`draft | live | cancelled | void`) — what that status MEANS to the lifecycle. It is metadata, not a column, and it is what makes an aggregating report count only the economically live rows instead of silently including drafts and voided documents. See `reports[].scope`.
 
-**Large data sets - reference a CSV file instead of inline rows.** Small configuration sets and
-statuses belong inline (their values are part of the flows and UX); a countries/currencies-sized list
-is just data and would bloat the intent. Point the seed at an authored CSV in a **subfolder** (root
-`.csv` files are owned and scrubbed by regeneration); only the `.csvim` is generated. The CSV's header
-carries the physical column names (`COUNTRY_ID,COUNTRY_NAME,...`):
+**Large data sets - reference a CSV file instead of inline rows.** Small configuration sets and statuses belong inline (their values are part of the flows and UX); a countries/currencies-sized list is just data and would bloat the intent. Point the seed at an authored CSV in a **subfolder** (root `.csv` files are owned and scrubbed by regeneration); only the `.csvim` is generated. The CSV's header carries the physical column names (`COUNTRY_ID,COUNTRY_NAME,...`):
 
 ```yaml
 seeds:
   - name: countries
     entity: Country
-    file: data/countries.csv     # developer-owned; exactly one of file/rows
+    file: data/countries.csv # developer-owned; exactly one of file/rows
 ```
 
-**Translations (`language:` on a seed).** For a `multilingual: true` entity, a seed with a short
-language code carries per-language values - it lands in the entity's `<TABLE>_LANG` table. Rows carry
-the base row's `id` plus translatable (string/text) fields only - a field marked `translatable: false`
-has no column there and is refused. Each language gets its own seed (`uoms-bg`, `uoms-de`, ...); a
-record is translated at most once per language, across all of them, and only a record the entity's
-inline base seeds declare (both refused otherwise). A re-import updates a language's existing
-translations and adds its new ones, and never touches another language's rows:
+**Translations (`language:` on a seed).** For a `multilingual: true` entity, a seed with a short language code carries per-language values - it lands in the entity's `<TABLE>_LANG` table. Rows carry the base row's `id` plus translatable (string/text) fields only - a field marked `translatable: false` has no column there and is refused. Each language gets its own seed (`uoms-bg`, `uoms-de`, ...); a record is translated at most once per language, across all of them, and only a record the entity's inline base seeds declare (both refused otherwise). A re-import updates a language's existing translations and adds its new ones, and never touches another language's rows:
 
 ```yaml
 seeds:
@@ -660,5 +374,4 @@ seeds:
     rows:
       - { id: 1, name: "Килограм" }
 ```
-(A `language:` seed may also use `file:` - the authored CSV then carries the
-`GUID,Id,<columns>,Language` header.)
+(A `language:` seed may also use `file:` - the authored CSV then carries the `GUID,Id,<columns>,Language` header.)

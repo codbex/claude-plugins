@@ -2,236 +2,107 @@
 
 # Postings, roll-ups and settlements
 
-- `postings:` (top-level) - **declarative posting**: when a (usually cross-model) source document
-  reaches a status - or, for a source with no status lifecycle, when it is created; or when it
-  reaches a declared enrichment `phases:` moment, the only trigger that may read an amount a
-  listener computes after the insert - create ONE
-  local document with computed multi-line content (the accounting "source document -> balanced
-  journal entry" shape, generalized):
+- `postings:` (top-level) - **declarative posting**: when a (usually cross-model) source document reaches a status - or, for a source with no status lifecycle, when it is created; or when it reaches a declared enrichment `phases:` moment, the only trigger that may read an amount a listener computes after the insert - create ONE local document with computed multi-line content (the accounting "source document -> balanced journal entry" shape, generalized):
   ```yaml
   postings:
     - name: salesInvoicePosting
       event: { onTransition: SalesInvoice, model: sales-invoices, when: "Status == 3" }
-      creates: JournalEntry            # a LOCAL document entity owning a composition items child
-      backReference: SalesInvoice      # creates' to-one back to the source = the at-most-once guard
+      creates: JournalEntry # a LOCAL document entity owning a composition items child
+      backReference: SalesInvoice # creates' to-one back to the source = the at-most-once guard
       map: { entryDate: date, customer: Customer, reason: "Sales invoice {number}" }
       rule: { entity: PostingRule, match: { documentType: "Sales Invoice" } }
       items:
-        - { Account: rule(receivableAccount), debit: "Net + Vat", Customer: Customer }  # copy the source FK
-        - { Account: rule(revenueAccount),    credit: "Net" }
-        - { Account: rule(vatAccount),        credit: "Vat", when: "Vat != 0" }
+        - { Account: rule(receivableAccount), debit: "Net + Vat", Customer: Customer } # copy the source FK
+        - { Account: rule(revenueAccount), credit: "Net" }
+        - { Account: rule(vatAccount), credit: "Vat", when: "Vat != 0" }
   ```
-  A to-one relation item cell whose value is a bare SOURCE relation name copies that FK id onto the
-  line (`Customer: Customer` above, or a rename `Counterparty: Supplier`) - the counterparty
-  dimension that makes an auto-posted line appear in the subledger balances (by customer/supplier).
-  The item relation and the copied source relation must be to-one to the same entity; a null source
-  FK copies null.
-  The trigger is `onTransition` (a status write; the `when` status guard is mandatory) or
-  `onCreate` (the source's INSERT - the trigger for a source with no status lifecycle at all, e.g.
-  a booked payment whose only event is being created; `when` stays optional there as a plain
-  `<Property> == <number>` guard):
+  A to-one relation item cell whose value is a bare SOURCE relation name copies that FK id onto the line (`Customer: Customer` above, or a rename `Counterparty: Supplier`) - the counterparty dimension that makes an auto-posted line appear in the subledger balances (by customer/supplier). The item relation and the copied source relation must be to-one to the same entity; a null source FK copies null. The trigger is `onTransition` (a status write; the `when` status guard is mandatory) or `onCreate` (the source's INSERT - the trigger for a source with no status lifecycle at all, e.g. a booked payment whose only event is being created; `when` stays optional there as a plain `<Property> == <number>` guard):
   ```yaml
     - name: customerPaymentPosting
-      event: { onCreate: CustomerPayment, model: customer-payments }   # no status, no guard
+      event: { onCreate: CustomerPayment, model: customer-payments } # no status, no guard
       creates: JournalEntry
       backReference: CustomerPayment
       map: { entryDate: date, customer: Customer, reason: "Payment {number}" }
       rule: { entity: PostingRule, match: { documentType: "Customer Payment" } }
       items:
-        - { Account: rule(bankAccount),       debit: "Amount" }
+        - { Account: rule(bankAccount), debit: "Amount" }
         - { Account: rule(receivableAccount), credit: "Amount" }
   ```
-  Semantics: binds the source's `-transitioned` (or, for `onCreate`, the entity's create) topic and RE-LOADS
-  the source by id (the payload is
-  as-of the event; the topic is published only after the source's whole synchronous BPMN chain
-  commits, so writes by steps that follow the status set - a number-generation delegate - are
-  visible to the re-load). Still prefer ordering such steps BEFORE the status set (issue ->
-  generateNumber -> markIssued): "the transition is final" then also means "the document is
-  complete"; `map` values are a source
-  property (copy), a literal, or a `{sourceProperty}` template; item values are `rule(<column>)`
-  references, arithmetic over the SOURCE's fields, or - for a to-one relation cell - a bare SOURCE
-  relation name whose FK is copied onto the line; a row `when` is one term or a list of terms
-  (ANDed): `<SourceField> ==|!= '<string>'`, or `<SourceField> ==|!=|<|<=|>|>= <number>` -
-  e.g. `when: ["Vat != 0", "VatTransactionCode != 'NOCR'"]`. A null field reads as 0 in a number
-  term and equals no string.
-  A missing rule row or null referenced column SKIPS the posting (the unposted worklist = final-status
-  documents with no back-referencing target), never throws - and says so in the log naming the rule
-  entity, the match value and the source, because nothing else in the system marks the gap.
-  **Where a column is required follows the line that reads it.** A column read by an UNGUARDED line is
-  required of every document of this type and is checked once, up front. A column only a
-  `when:`-guarded line reads is checked INSIDE that line's own guard: a document the guard excludes
-  books nothing on the column, so an optional line added later - a promotion account on the few
-  invoices that carry one - must not stop every document of the type from posting on every tenant
-  whose rule row predates it. `rule.match` is a single
-  `column: literal` selector and the literal must be there - an empty one is refused at parse, because
-  it is rendered into the handler as the authored literal and would select no rule row at all, leaving
-  every source document on the worklist with nothing failing anywhere.
-  **Conditional rule column** - when the account must be chosen by a source value (a payment posts to
-  the bank account for a transfer, the cash account for cash), a single row selects the rule column by
-  a classifier instead of duplicating the row per case (the `by`/`cases`/`default` shape the
-  conditional `dependsOn` `valueFrom` uses). Quote it - it carries colons and braces:
+  Semantics: binds the source's `-transitioned` (or, for `onCreate`, the entity's create) topic and RE-LOADS the source by id (the payload is as-of the event; the topic is published only after the source's whole synchronous BPMN chain commits, so writes by steps that follow the status set - a number-generation delegate - are visible to the re-load). Still prefer ordering such steps BEFORE the status set (issue -> generateNumber -> markIssued): "the transition is final" then also means "the document is complete"; `map` values are a source property (copy), a literal, or a `{sourceProperty}` template; item values are `rule(<column>)` references, arithmetic over the SOURCE's fields, or - for a to-one relation cell - a bare SOURCE relation name whose FK is copied onto the line; a row `when` is one term or a list of terms (ANDed): `<SourceField> ==|!= '<string>'`, or `<SourceField> ==|!=|<|<=|>|>= <number>` -
+  e.g. `when: ["Vat != 0", "VatTransactionCode != 'NOCR'"]`. A null field reads as 0 in a number term and equals no string. A missing rule row or null referenced column SKIPS the posting (the unposted worklist = final-status documents with no back-referencing target), never throws - and says so in the log naming the rule entity, the match value and the source, because nothing else in the system marks the gap. **Where a column is required follows the line that reads it.** A column read by an UNGUARDED line is required of every document of this type and is checked once, up front. A column only a `when:`-guarded line reads is checked INSIDE that line's own guard: a document the guard excludes books nothing on the column, so an optional line added later - a promotion account on the few invoices that carry one - must not stop every document of the type from posting on every tenant whose rule row predates it. `rule.match` is a single
+  `column: literal` selector and the literal must be there - an empty one is refused at parse, because it is rendered into the handler as the authored literal and would select no rule row at all, leaving every source document on the worklist with nothing failing anywhere. **Conditional rule column** - when the account must be chosen by a source value (a payment posts to the bank account for a transfer, the cash account for cash), a single row selects the rule column by a classifier instead of duplicating the row per case (the `by`/`cases`/`default` shape the conditional `dependsOn` `valueFrom` uses). Quote it - it carries colons and braces:
   ```yaml
     items:
       - { Account: "rule(by: Method, cases: { 1: BankAccount, 2: CashAccount }, default: SuspenseAccount)", debit: "Amount" }
   ```
-  `by` is a source field/relation (compared as a number, like `when`); `cases` keys are the classifier's
-  seed ids, values are columns of the rule entity; `default` (optional) is the fallback column. No match
-  and no default - or a null selected column - skips the posting to the unposted worklist. A conditional
-  cell already branches the account, so it cannot also carry a row `when`. All writes go through the generated
-  repositories, so numbering/status-init/`checks:` fire on the created document.
-  **An amended source rewrites its post.** The handler derives the whole content first and compares it
-  with the post the source already carries: identical is a redelivery (no-op), different is either a
-  half-post to complete or a source that was rejected, edited and re-issued - and then the existing
-  post is REWRITTEN in place (never a second one). The comparison is over the values as they will be
-  STORED, not as the derived rows stand: a column left unassigned by one row but carrying a
-  `defaultValue` (a journal's `debit`/`credit`, both `default: 0`) is compared against that default,
-  because the repository applies it before the insert - comparing it against the raw null would make
-  every redelivery look like an amendment and rewrite the post on every event. A `date`/`timestamp`
-  default is the exception: the database applies it, so the column is compared only for the rows that
-  do assign it. Each `map:` expression is evaluated once, so an expression reading the clock cannot
-  differ between the comparison and the write.
-  The rewrite stops at the created document's own
-  lifecycle: once it has left the status the posting created it in (its `init:`, written either as the
-  seed id or as the seeded status name), someone has acted on it, so the divergence is logged and left
-  to a reversing entry. A created document with no `function: EntityStatus` relation is always
-  rewritable - and so is one whose `init:` names no seeded status at all, which Generate reports.
-  **An `onCreate` posting follows its source's edits.** A source with no status lifecycle
-  raises its posting's moment only once, at the insert, so the posting also listens to the source's
-  edit and re-derives the post through the same comparison: an edited payment rewrites its DRAFT
-  entry in place, and once the entry has left its `init:` status the divergence is logged, as for an
-  amended re-issue. A source with no live post is posted by its next edit, once the edit makes it
-  due (the event `when` holds, the rule row is there, an item row qualifies). Nothing to declare.
-  **A source that derives no item is not posted.** When every `items:` row carries a `when:`
-  and none holds - a depreciation of 0.00, an invoice with no taxable amount - no document is
-  created at all: no empty draft, no number drawn, no task. Guard the rows; do not add an event
-  `when` for it. An existing live post whose source is edited down to no item keeps its header and
-  loses its lines while it is still in its `init:` status - reject it or edit the source again.
-  **A rejected or reversed entry is history.** The post a source carries is its LIVE entry:
-  one whose status seed row is classified `stage: cancelled` or `stage: void` (the accountant rejected
-  it), a `reversals:` twin, and an entry whose `backLink` names a twin standing in the reversal's
-  `when:` status are not it. So once every entry of a source is one of those, its next edit (or
-  re-issue) drafts a NEW entry from what it says now. Classify the created document's status seeds
-  with `stage:` - without it a rejected entry cannot be told from a posted one.
-  **Reversal mode (red storno):** a posting with `reverses: <sibling posting name>` undoes the
-  sibling's document when the source is voided/cancelled - pair it with a `transitions:` void:
+  `by` is a source field/relation (compared as a number, like `when`); `cases` keys are the classifier's seed ids, values are columns of the rule entity; `default` (optional) is the fallback column. No match and no default - or a null selected column - skips the posting to the unposted worklist. A conditional cell already branches the account, so it cannot also carry a row `when`. All writes go through the generated repositories, so numbering/status-init/`checks:` fire on the created document. **An amended source rewrites its post.** The handler derives the whole content first and compares it with the post the source already carries: identical is a redelivery (no-op), different is either a half-post to complete or a source that was rejected, edited and re-issued - and then the existing post is REWRITTEN in place (never a second one). The comparison is over the values as they will be STORED, not as the derived rows stand: a column left unassigned by one row but carrying a
+  `defaultValue` (a journal's `debit`/`credit`, both `default: 0`) is compared against that default, because the repository applies it before the insert - comparing it against the raw null would make every redelivery look like an amendment and rewrite the post on every event. A `date`/`timestamp` default is the exception: the database applies it, so the column is compared only for the rows that do assign it. Each `map:` expression is evaluated once, so an expression reading the clock cannot differ between the comparison and the write. The rewrite stops at the created document's own lifecycle: once it has left the status the posting created it in (its `init:`, written either as the seed id or as the seeded status name), someone has acted on it, so the divergence is logged and left to a reversing entry. A created document with no `function: EntityStatus` relation is always rewritable - and so is one whose `init:` names no seeded status at all, which Generate reports.
+  **An `onCreate` posting follows its source's edits.** A source with no status lifecycle raises its posting's moment only once, at the insert, so the posting also listens to the source's edit and re-derives the post through the same comparison: an edited payment rewrites its DRAFT entry in place, and once the entry has left its `init:` status the divergence is logged, as for an amended re-issue. A source with no live post is posted by its next edit, once the edit makes it due (the event `when` holds, the rule row is there, an item row qualifies). Nothing to declare. **A source that derives no item is not posted.** When every `items:` row carries a `when:` and none holds - a depreciation of 0.00, an invoice with no taxable amount - no document is created at all: no empty draft, no number drawn, no task. Guard the rows; do not add an event `when` for it. An existing live post whose source is edited down to no item keeps its header and
+  loses its lines while it is still in its `init:` status - reject it or edit the source again. **A rejected or reversed entry is history.** The post a source carries is its LIVE entry: one whose status seed row is classified `stage: cancelled` or `stage: void` (the accountant rejected it), a `reversals:` twin, and an entry whose `backLink` names a twin standing in the reversal's `when:` status are not it. So once every entry of a source is one of those, its next edit (or re-issue) drafts a NEW entry from what it says now. Classify the created document's status seeds with `stage:` - without it a rejected entry cannot be told from a posted one. **Reversal mode (red storno):** a posting with `reverses: <sibling posting name>` undoes the sibling's document when the source is voided/cancelled - pair it with a `transitions:` void:
   ```yaml
     - name: invoiceStorno
-      event: { onTransition: SalesInvoice, model: sales-invoices, when: "Status == 8" }   # the void status
-      reverses: salesInvoicePosting     # sibling posting in this block
-      storno: Storno                    # the created entity's to-one SELF-relation to the original
+      event: { onTransition: SalesInvoice, model: sales-invoices, when: "Status == 8" } # the void status
+      reverses: salesInvoicePosting # sibling posting in this block
+      storno: Storno # the created entity's to-one SELF-relation to the original
   ```
-  `creates`/`backReference`/`rule`/`map`/`items` are inherited from the sibling and must not be
-  declared. Semantics: locate the ORIGINAL (back-reference = this source, storno link empty) - none
-  -> skip fail-soft; create the negated copy (every item amount expression negated on the SAME
-  debit/credit side - never swapped; a copied source-FK dimension carries through UNCHANGED, so the
-  reversal nets the same counterparty's balance) with the `storno` link stamped; idempotent (rows
-  carrying the link are the reversal's own; the sibling's guard symmetrically counts only rows without it). The
-  reversal lands as a normal new document (DRAFT status init, numbering, checks), dated by its own
-  `map`-inherited header - corrections post into the open period.
-  **A deleted source is reversed too** - the correcting entry for a source with no void status,
-  a booked payment. Bind the reversal to the source's delete:
+  `creates`/`backReference`/`rule`/`map`/`items` are inherited from the sibling and must not be declared. Semantics: locate the ORIGINAL (back-reference = this source, storno link empty) - none -> skip fail-soft; create the negated copy (every item amount expression negated on the SAME debit/credit side - never swapped; a copied source-FK dimension carries through UNCHANGED, so the reversal nets the same counterparty's balance) with the `storno` link stamped; idempotent (rows carrying the link are the reversal's own; the sibling's guard symmetrically counts only rows without it). The reversal lands as a normal new document (DRAFT status init, numbering, checks), dated by its own `map`-inherited header - corrections post into the open period. **A deleted source is reversed too** - the correcting entry for a source with no void status, a booked payment. Bind the reversal to the source's delete:
   ```yaml
     - name: paymentStorno
-      event: { onDelete: Payment, model: payments }   # the sibling's own source
+      event: { onDelete: Payment, model: payments } # the sibling's own source
       reverses: paymentPosting
       storno: Storno
   ```
-  The sibling's `backReference` must declare `whenTargetDeleted: keep` (and so be cross-model): the
-  reversal finds the original through it AFTER the delete, which `restrict` (the default) refuses,
-  `nullify` clears and `cascade` deletes it with - all refused at parse. The deleted row is read off
-  the delete event, and the reversal MIRRORS the original's stored lines, every amount negated,
-  instead of re-deriving them: a payment edited after its entry was posted left a logged divergence,
-  and only negating what was posted nets the original to zero. `onDelete` binds a reversal only.
+  The sibling's `backReference` must declare `whenTargetDeleted: keep` (and so be cross-model): the reversal finds the original through it AFTER the delete, which `restrict` (the default) refuses, `nullify` clears and `cascade` deletes it with - all refused at parse. The deleted row is read off the delete event, and the reversal MIRRORS the original's stored lines, every amount negated, instead of re-deriving them: a payment edited after its entry was posted left a logged divergence, and only negating what was posted nets the original to zero. `onDelete` binds a reversal only.
 
 ### rollups - maintain a count on a parent
 
-**Use when:** a parent record should keep a **denormalised count of its children** (e.g.
-`Member.activeLoanCount`, `Order.itemCount`) kept up to date automatically.
+**Use when:** a parent record should keep a **denormalised count of its children** (e.g. `Member.activeLoanCount`, `Order.itemCount`) kept up to date automatically.
 
 ```yaml
 rollups:
   - { name: memberLoanCount, entity: Loan, via: member, field: loanCount }
 ```
 
-`entity` is the child being counted, `via` is the child's to-one relation pointing at the parent, and
-`field` is the integer field on the **parent** that holds the count.
+`entity` is the child being counted, `via` is the child's to-one relation pointing at the parent, and `field` is the integer field on the **parent** that holds the count.
 
-**Re-parenting is handled.** Moving a child to another parent - an edit of its `via` relation, by a user
-or by a process step - leaves BOTH parents' totals right: the one that received the child and the one it
-left. Nothing to declare.
+**Re-parenting is handled.** Moving a child to another parent - an edit of its `via` relation, by a user or by a process step - leaves BOTH parents' totals right: the one that received the child and the one it left. Nothing to declare.
 
-**Sum + balance + status (payment settlement).** With `op: sum` the roll-up keeps `field` equal to the
-sum of the children's `of` field (any numeric type - `integer` / `long` seat or hour counts work as well
-as `decimal` amounts). Add `capacity` (a numeric parent field the sum is measured against)
-to also maintain a `balance` field (= `capacity − sum`) and set a `status` relation to `statusWhenFull`
-(when `sum >= capacity`) or `statusWhenPartial` (when `0 < sum < capacity`). At zero the roll-up gives
-the status back: the first move into one of its two statuses remembers the status it displaced (a
-hidden `Displaced<Status>` column the generator adds to the parent), and a sum that returns to zero -
-the only allocation deleted, amended to 0, re-parented away - restores it, so the invoice is CONFIRMED
-(or ISSUED, if it was paid from there) again instead of PAID with nothing paid. A parent that already
-held `statusWhenPartial` when the sum first moved displaced nothing; at zero its `statusWhenFull` falls
-back to `statusWhenPartial`, so a full status never outlives its sum. Only a status the
-roll-up itself set is ever relinquished. A positive sum takes the status over from any status the
-roll-up may move from, so name the ones it must leave alone - a void, a cancel - in `statusKeeps:
-[<seed id>, ...]` (seed ids, never the two seeds above): a voided invoice then stays voided when a
-payment is deleted or arrives, whether a transition or a process step voided it, while `paid` and
-`balance` keep following the payments. With a `lifecycle:` on the parent that has an edge into
-`statusWhenFull` or `statusWhenPartial`, the roll-up moves only along such an edge and needs no list;
-a lifecycle with no edge into those two restricts nothing, so it does not protect a void either.
-Generate warns about a transition into a status the roll-up would take over. Either seed may be left out:
-naming only `statusWhenFull` (or only `statusWhenPartial`) makes the roll-up own just that band, and a
-sum outside it gives the status back as a zero sum does; naming neither is refused. Declare no
-`statusWhenEmpty` - there is none, the remembered status is always the right one:
+**Sum + balance + status (payment settlement).** With `op: sum` the roll-up keeps `field` equal to the sum of the children's `of` field (any numeric type - `integer` / `long` seat or hour counts work as well as `decimal` amounts). Add `capacity` (a numeric parent field the sum is measured against) to also maintain a `balance` field (= `capacity − sum`) and set a `status` relation to `statusWhenFull` (when `sum >= capacity`) or `statusWhenPartial` (when `0 < sum < capacity`). At zero the roll-up gives the status back: the first move into one of its two statuses remembers the status it displaced (a hidden `Displaced<Status>` column the generator adds to the parent), and a sum that returns to zero - the only allocation deleted, amended to 0, re-parented away - restores it, so the invoice is CONFIRMED (or ISSUED, if it was paid from there) again instead of PAID with nothing paid. A parent that already
+held `statusWhenPartial` when the sum first moved displaced nothing; at zero its `statusWhenFull` falls back to `statusWhenPartial`, so a full status never outlives its sum. Only a status the roll-up itself set is ever relinquished. A positive sum takes the status over from any status the roll-up may move from, so name the ones it must leave alone - a void, a cancel - in `statusKeeps: [<seed id>, ...]` (seed ids, never the two seeds above): a voided invoice then stays voided when a payment is deleted or arrives, whether a transition or a process step voided it, while `paid` and `balance` keep following the payments. With a `lifecycle:` on the parent that has an edge into `statusWhenFull` or `statusWhenPartial`, the roll-up moves only along such an edge and needs no list; a lifecycle with no edge into those two restricts nothing, so it does not protect a void either. Generate warns about a transition into a status the roll-up would take over. Either seed may be left out:
+naming only `statusWhenFull` (or only `statusWhenPartial`) makes the roll-up own just that band, and a sum outside it gives the status back as a zero sum does; naming neither is refused. Declare no `statusWhenEmpty` - there is none, the remembered status is always the right one:
 ```yaml
 rollups:
   # Invoice.paid = sum of its payment allocations; balance = total − paid; Status -> PAID / PARTIAL.
   - { name: invoicePaid, entity: SalesInvoiceCustomerPayment, via: SalesInvoice, field: paid,
       op: sum, of: amount,
       capacity: total, balance: balance, status: Status, statusWhenFull: 7, statusWhenPartial: 6,
-      statusKeeps: [9] }   # 9 = VOIDED: a payment change never un-voids the invoice
+      statusKeeps: [9] } # 9 = VOIDED: a payment change never un-voids the invoice
 ```
 
-**Latest child value (`op: latest`).** Keeps `field` equal to the `of` value of the **most-recent**
-child row - the row with the greatest `by` date/timestamp. Use it to mirror a latest child onto its
-parent (e.g. a currency's headline rate = the newest rate row):
+**Latest child value (`op: latest`).** Keeps `field` equal to the `of` value of the **most-recent** child row - the row with the greatest `by` date/timestamp. Use it to mirror a latest child onto its parent (e.g. a currency's headline rate = the newest rate row):
 ```yaml
 rollups:
   # Currency.rate = the rate of the CurrencyRate row with the newest date.
   - { name: latestRate, entity: CurrencyRate, via: Currency, field: rate, op: latest, of: rate, by: date }
 ```
-`of` is the child field copied, `by` is the child `date`/`timestamp` field that decides "latest", and
-the parent `field` must be the same type as `of`. Recomputes on child create/update/delete; if a
-currency has no rate rows the parent field resets to null.
+`of` is the child field copied, `by` is the child `date`/`timestamp` field that decides "latest", and the parent `field` must be the same type as `of`. Recomputes on child create/update/delete; if a currency has no rate rows the parent field resets to null.
 
-**Over the columns the generator adds.** `of`, `by` and `where` may also name a column you never
-declare: a `function: Attachment` (or `Snapshot`) child's `FileName`, `ContentType`, `FileSize`,
-`StoragePath`, `Uuid` (and a snapshot's `Version`), and `CreatedAt` / `CreatedBy` / `UpdatedAt` /
-`UpdatedBy` of a file child or an `audit: true` entity. Mirror the newest upload onto its parent - a
-company's logo path, one hop from every document that names the company:
+**Over the columns the generator adds.** `of`, `by` and `where` may also name a column you never declare: a `function: Attachment` (or `Snapshot`) child's `FileName`, `ContentType`, `FileSize`, `StoragePath`, `Uuid` (and a snapshot's `Version`), and `CreatedAt` / `CreatedBy` / `UpdatedAt` / `UpdatedBy` of a file child or an `audit: true` entity. Mirror the newest upload onto its parent - a company's logo path, one hop from every document that names the company:
 ```yaml
 rollups:
   - { name: latestLogo, entity: CompanyLogo, via: Company, field: logo, op: latest, of: StoragePath, by: CreatedAt }
 ```
 
-**Transitive (chained) roll-ups.** Roll-ups compose across a multi-level composition: if the parent of
-one roll-up is itself the child of another, a change flows all the way up. Declare one roll-up per
-level and the chain maintains itself - e.g. a 3-level timesheet:
+**Transitive (chained) roll-ups.** Roll-ups compose across a multi-level composition: if the parent of one roll-up is itself the child of another, a change flows all the way up. Declare one roll-up per level and the chain maintains itself - e.g. a 3-level timesheet:
 ```yaml
 rollups:
   # day allocations -> employee timesheet -> project timesheet (both totals stay live)
   - { name: allocationTotals, entity: EmployeeDayAllocation, via: EmployeeTimesheet, field: total, op: sum, of: total }
-  - { name: timesheetTotals,  entity: EmployeeTimesheet,     via: ProjectTimesheet,  field: total, op: sum, of: total }
+  - { name: timesheetTotals, entity: EmployeeTimesheet, via: ProjectTimesheet, field: total, op: sum, of: total }
 ```
-Editing a leaf allocation recomputes its `EmployeeTimesheet.total`, which in turn recomputes the
-`ProjectTimesheet.total`. Recomputation is skipped when a rolled-up value does not actually change, so
-the cascade stops at rest and never loops (composition is an acyclic tree). No UI is needed beyond the
-standard per-level master-detail: each level is its own record with its own detail rows.
+Editing a leaf allocation recomputes its `EmployeeTimesheet.total`, which in turn recomputes the `ProjectTimesheet.total`. Recomputation is skipped when a rolled-up value does not actually change, so the cascade stops at rest and never loops (composition is an acyclic tree). No UI is needed beyond the standard per-level master-detail: each level is its own record with its own detail rows.
 
-**A cross-model CHILD (`model:` + `parent:`).** When the rows being summed are owned by ANOTHER
-module, name that module with `model:` and the local entity the total lands on with `parent:`. That is
-the n:m allocation case: the link entity lives with the document that owns one side of the pairing,
-while the other side's total belongs to the module that owns it - a payment's allocated amount, a
-customer's unapplied credit:
+**A cross-model CHILD (`model:` + `parent:`).** When the rows being summed are owned by ANOTHER module, name that module with `model:` and the local entity the total lands on with `parent:`. That is the n:m allocation case: the link entity lives with the document that owns one side of the pairing, while the other side's total belongs to the module that owns it - a payment's allocated amount, a customer's unapplied credit:
 ```yaml
 uses:
   - { model: sales-invoices }
@@ -240,33 +111,12 @@ rollups:
   - { name: paymentAllocated, entity: SalesInvoiceCustomerPayment, model: sales-invoices,
       parent: CustomerPayment, via: CustomerPayment, field: allocated, op: sum, of: amount }
 ```
-`model:` must be a declared `uses:` alias, `parent:` must be a LOCAL entity (a total landing in a
-third model is that model's roll-up to declare), and `via:` names the FOREIGN child's to-one relation
-that points at the parent. The handler subscribes to the owner project's topic and reads the rows back
-through the owner's repository; the dependency edge stays one-way (this module already depends on the
-owner). `via` / `of` / `by` are checked against the owner's generated model at Generate time, so a
-misspelt one is reported there rather than at parse. Three limits, all deliberate:
-- **`capacity` / `balance` / `status` work, but the overdraw GUARD does not.** All three are writes on
-  the LOCAL parent, so `capacity: amount, balance: unapplied` keeps a payment's unapplied figure live
-  and a `status` reaches its fully-applied seed as usual. What a foreign child cannot carry is the
-  check that REFUSES a row overdrawing the parent - it is emitted into the child's own repository,
-  which the owner module generates - so Generate reports that the guard is not installed. Enforce the
-  limit where the rows are written (a `checks:` in the owner module) if it must be enforced.
-- **Re-parenting repairs the parent the event names.** Moving a foreign child row from one parent to
-  another is only repaired on BOTH sides when the OWNER model marks that relation as a grouping key
-  (it does so for its own roll-ups / aggregates over the same relation) - it is the owner's DAO that
-  publishes the `-rekeyed` notice. The parent the row moved *to* is always correct; the one it left is
-  corrected the next time one of its own rows changes. Deleting and re-creating the row is exact.
-- **A restricted foreign field does not propagate.** `sensitive:` / `visibleTo:` on the foreign `of`
-  field cannot be read from here, so declare the same restriction on the local target field when the
-  total must not be visible more widely than its source.
+`model:` must be a declared `uses:` alias, `parent:` must be a LOCAL entity (a total landing in a third model is that model's roll-up to declare), and `via:` names the FOREIGN child's to-one relation that points at the parent. The handler subscribes to the owner project's topic and reads the rows back through the owner's repository; the dependency edge stays one-way (this module already depends on the owner). `via` / `of` / `by` are checked against the owner's generated model at Generate time, so a misspelt one is reported there rather than at parse. Three limits, all deliberate:
+- **`capacity` / `balance` / `status` work, but the overdraw GUARD does not.** All three are writes on the LOCAL parent, so `capacity: amount, balance: unapplied` keeps a payment's unapplied figure live and a `status` reaches its fully-applied seed as usual. What a foreign child cannot carry is the check that REFUSES a row overdrawing the parent - it is emitted into the child's own repository, which the owner module generates - so Generate reports that the guard is not installed. Enforce the limit where the rows are written (a `checks:` in the owner module) if it must be enforced.
+- **Re-parenting repairs the parent the event names.** Moving a foreign child row from one parent to another is only repaired on BOTH sides when the OWNER model marks that relation as a grouping key (it does so for its own roll-ups / aggregates over the same relation) - it is the owner's DAO that publishes the `-rekeyed` notice. The parent the row moved *to* is always correct; the one it left is corrected the next time one of its own rows changes. Deleting and re-creating the row is exact.
+- **A restricted foreign field does not propagate.** `sensitive:` / `visibleTo:` on the foreign `of` field cannot be read from here, so declare the same restriction on the local target field when the total must not be visible more widely than its source.
 
-**A cross-model PARENT** is the mirror direction and needs no new key: give the child's `via` relation
-its own `model:` alias (the child is local and owns the event, the total lands in the owner's model).
-`capacity` and `balance` work here, **overdraw guard included** - the check is a READ of the foreign
-parent's capacity plus a re-sum of this model's own child rows, and it is emitted into the CHILD's
-repository, which this model generates. That is what lets both sides of an allocation be guarded from
-the module that owns the link rows:
+**A cross-model PARENT** is the mirror direction and needs no new key: give the child's `via` relation its own `model:` alias (the child is local and owns the event, the total lands in the owner's model). `capacity` and `balance` work here, **overdraw guard included** - the check is a READ of the foreign parent's capacity plus a re-sum of this model's own child rows, and it is emitted into the CHILD's repository, which this model generates. That is what lets both sides of an allocation be guarded from the module that owns the link rows:
 ```yaml
 uses:
   - { model: customer-payments }
@@ -276,17 +126,9 @@ rollups:
   - { name: paymentAllocated, entity: SalesInvoiceCustomerPayment, via: CustomerPayment,
       field: allocated, op: sum, of: amount, capacity: amount, balance: unapplied }
 ```
-`capacity` and `balance` name fields of the FOREIGN parent, so - like `field:` - they are checked
-against the owner's generated model at Generate time, and a `balance` without a `capacity` is refused
-at parse (the balance IS capacity minus the sum). `status` stays refused on this direction: it moves
-the parent through the owner's own status seeds and its displaced-status column, which is the owner's
-lifecycle to declare.
+`capacity` and `balance` name fields of the FOREIGN parent, so - like `field:` - they are checked against the owner's generated model at Generate time, and a `balance` without a `capacity` is refused at parse (the balance IS capacity minus the sum). `status` stays refused on this direction: it moves the parent through the owner's own status seeds and its displaced-status column, which is the owner's lifecycle to declare.
 
-**WHICH rows count, and WHEN the ceiling is enforced (`where:` / `guardAt:` / `message:`).**
-Without a filter a roll-up counts EVERY child, so a cancelled or voided row keeps consuming the
-parent's capacity for ever and its replacement can never be issued. `where:` is the same
-`{ field, op, value }` triples a `schedules[].where` carries, over the CHILD's own fields and to-one
-relations, with a status named by its seed name like every other status site:
+**WHICH rows count, and WHEN the ceiling is enforced (`where:` / `guardAt:` / `message:`).** Without a filter a roll-up counts EVERY child, so a cancelled or voided row keeps consuming the parent's capacity for ever and its replacement can never be issued. `where:` is the same `{ field, op, value }` triples a `schedules[].where` carries, over the CHILD's own fields and to-one relations, with a status named by its seed name like every other status site:
 ```yaml
 rollups:
   - name: contractCommitted
@@ -297,37 +139,19 @@ rollups:
     of: total
     capacity: ceiling
     where:
-      - { field: Status, op: ne, value: CANCELLED }   # eq / ne only
+      - { field: Status, op: ne, value: CANCELLED } # eq / ne only
     guardAt: ISSUED
     message: "Only {remaining} left of {capacity}; this call-off asks {requested}."
 ```
-One authored definition, two readers: the filter narrows the asynchronous recompute AND the
-synchronous re-sum the capacity guard runs, so the stored balance and the enforced ceiling cannot
-disagree. A row the filter excludes is not guarded at all - cancelling an allocation must never be
-refused by the very ceiling the cancellation frees. **Only `eq` / `ne`**: the filter is rendered twice
-(as a query and as a Java comparison of the row in hand) and an exact equality is the only comparison
-whose two renderings cannot disagree.
+One authored definition, two readers: the filter narrows the asynchronous recompute AND the synchronous re-sum the capacity guard runs, so the stored balance and the enforced ceiling cannot disagree. A row the filter excludes is not guarded at all - cancelling an allocation must never be refused by the very ceiling the cancellation frees. **Only `eq` / `ne`**: the filter is rendered twice (as a query and as a Java comparison of the row in hand) and an exact equality is the only comparison whose two renderings cannot disagree.
 
-`value: null` is the presence test: `{ field: Storno, op: eq, value: null }` counts only the rows
-whose `Storno` is empty ("not a reversal"), `op: ne` only the rows where it is set. Every other
-comparison leaves an empty column out, so this is the only way to filter on "not reversed yet" or "no
-parent yet".
+`value: null` is the presence test: `{ field: Storno, op: eq, value: null }` counts only the rows whose `Storno` is empty ("not a reversal"), `op: ne` only the rows where it is set. Every other comparison leaves an empty column out, so this is the only way to filter on "not reversed yet" or "no parent yet".
 
-`guardAt:` says WHEN the capacity guard runs. Without it the check runs on every write of the child,
-which is right for a row carrying its own typed amount (an allocation's) and useless for one whose
-amount is a DOCUMENT TOTAL - that is recomputed from the lines after the header is written, so the
-guard only ever sees the 0 the header was created with. Naming a status moves the check to the moment
-the document is persisted carrying it (its lines, and so its total, are in by then) and leaves a DRAFT
-free to exceed the ceiling while it is still being edited. It requires `capacity:` and a
-`function: EntityStatus` relation on the child. `message:` is the refusal, with `{capacity}`, `{sum}`,
-`{requested}` and `{remaining}` placeholders.
+`guardAt:` says WHEN the capacity guard runs. Without it the check runs on every write of the child, which is right for a row carrying its own typed amount (an allocation's) and useless for one whose amount is a DOCUMENT TOTAL - that is recomputed from the lines after the header is written, so the guard only ever sees the 0 the header was created with. Naming a status moves the check to the moment the document is persisted carrying it (its lines, and so its total, are in by then) and leaves a DRAFT free to exceed the ceiling while it is still being edited. It requires `capacity:` and a `function: EntityStatus` relation on the child. `message:` is the refusal, with `{capacity}`, `{sum}`, `{requested}` and `{remaining}` placeholders.
 
-Both are refused on a cross-model CHILD: those rows are written by the owner's repository, which is
-also where their guard would have to be emitted.
+Both are refused on a cross-model CHILD: those rows are written by the owner's repository, which is also where their guard would have to be emitted.
 
-**A capacity measured, never enforced (`enforce: false`).** A guard is right for money that must not
-be over-allocated, and wrong for budget against actual hours - hours booked past a project's budget are
-information, not an error. `enforce: false` keeps the balance and refuses nothing:
+**A capacity measured, never enforced (`enforce: false`).** A guard is right for money that must not be over-allocated, and wrong for budget against actual hours - hours booked past a project's budget are information, not an error. `enforce: false` keeps the balance and refuses nothing:
 ```yaml
 rollups:
   # Project.actualHours = the booked hours; remainingHours = budgetHours - actualHours, negative when
@@ -335,67 +159,12 @@ rollups:
   - { name: projectActualHours, entity: ProjectTimesheet, via: Project, field: actualHours, op: sum,
       of: approvedHours, capacity: budgetHours, balance: remainingHours, enforce: false }
 ```
-The balance follows an edit of the capacity on the parent as well as every child change, and a parent
-with no capacity has no balance (null, not minus the sum). It needs `capacity:`, takes no `guardAt:` /
-`message:` (they word the guard it removes), and needs a parent this model owns.
+The balance follows an edit of the capacity on the parent as well as every child change, and a parent with no capacity has no balance (null, not minus the sum). It needs `capacity:`, takes no `guardAt:` / `message:` (they word the guard it removes), and needs a parent this model owns.
 
-**Rules:** `via` must be a to-one (`manyToOne` / `oneToOne`) relation of the child entity; `field`
-must be an existing field on the parent (**integer** for `count`, **numeric** for `sum`). For the sum
-extras: `capacity`/`balance` are numeric parent fields, `status` a to-one relation of the parent, and
-`statusWhenFull`/`statusWhenPartial` its target seed ids; `statusKeeps` lists other seed ids of it and
-never one of those two. A `lifecycle:` on the parent does not refuse the roll-up's own writes, but it
-decides which statuses the roll-up may move the parent out of (above).
+**Rules:** `via` must be a to-one (`manyToOne` / `oneToOne`) relation of the child entity; `field` must be an existing field on the parent (**integer** for `count`, **numeric** for `sum`). For the sum extras: `capacity`/`balance` are numeric parent fields, `status` a to-one relation of the parent, and `statusWhenFull`/`statusWhenPartial` its target seed ids; `statusKeeps` lists other seed ids of it and never one of those two. A `lifecycle:` on the parent does not refuse the roll-up's own writes, but it decides which statuses the roll-up may move the parent out of (above).
 
-**When it recomputes.** Every roll-up - `count`, `sum` and `latest` alike - recomputes on the child's
-create, update **and** delete. The update pass is what keeps a count right when an ordinary edit moves
-a child to a different parent: the parent it moved *to* is corrected immediately (the one it moved
-*away from* is corrected the next time one of its own children changes).
+**When it recomputes.** Every roll-up - `count`, `sum` and `latest` alike - recomputes on the child's create, update **and** delete. The update pass is what keeps a count right when an ordinary edit moves a child to a different parent: the parent it moved *to* is corrected immediately (the one it moved *away from* is corrected the next time one of its own children changes).
 
 ### settlements - auto-allocate payments across invoices
 
-**Use when:** a payment should be automatically applied to a customer's open invoices (partial / full),
-and one payment may cover several invoices (an n:m allocation carried on a junction with an amount).
-
-```yaml
-settlements:
-  - name: autoAllocate
-    junction: SalesInvoiceCustomerPayment   # the link entity (FK to invoice + FK to payment + amount)
-    invoice: SalesInvoice                   # the open-receivable side
-    payment: CustomerPayment                # the pot side (often cross-model)
-    amount: amount                          # the junction's allocated-slice field
-    total: total                            # invoice capacity; open = total - its allocation rows
-    paid: paid                              # invoice consumed (kept by the paid roll-up; its where: decides which rows count)
-    pot: amount                             # payment pot field (payment.amount)
-    order: date                             # allocate oldest first (FIFO); or a list: [date, number]
-    match: [Customer, Currency]             # only allocate within the same customer + currency
-    status: Status                          # invoice status relation
-    payableStatuses: [3, 4, 6]              # seed ids that are payable (e.g. ISSUED / SENT / PARTIAL)
-```
-
-Generates two client-Java glue classes (bind them with a `rollups` sum entry that keeps `paid` +
-`balance` + status — see rollups above):
-- **`<Name>OnPayment`** / **`<Name>OnPaymentUpdated`** - a `MessageHandler` on the payment's create
-  event and one on its update event: spreads the payment across the payer's open invoices (oldest
-  first), creating junction rows until the pot is used up. It allocates the payment's *unallocated*
-  balance, so it is a recompute, not an append: a payment corrected after it was booked, or created
-  incomplete and completed later, is re-allocated for the amount it actually carries, and an amount
-  corrected below what it already covers releases the excess allocation (newest first).
-- **`<Name>OnInvoice`** - a `JavaDelegate` that pulls the customer's unallocated payment balance onto an
-  invoice; wire it as a **`delegate:` service task** on the process step where the invoice becomes
-  payable (e.g. right after Issue), e.g. `args: { delegate: gen.events.AutoAllocateOnInvoice, next: … }`
-  (the bare `gen.events.<ClassName>` shorthand resolves to this module's generated events package).
-  The step is async, so it re-reads the invoice's `status` and settles nothing unless it is still one of
-  the `payableStatuses` - an invoice voided before the step runs keeps its balance.
-
-**Rules:** `junction` / `invoice` / `payment` are declared entities; the junction must have a to-one
-relation to both the invoice and the payment; `amount` is a junction field; `total` / `paid` and every
-`order` field are invoice fields; `status` a to-one relation of the invoice; `match` are to-one
-relations of the invoice (and same-named on the payment). Allocation is bounded by the invoice open amount and the
-payment's unallocated balance; entity writes go only through the generated repositories. The open
-amount is re-summed from the invoice's junction rows - the rows its capacity guard counts, narrowed by
-the paid roll-up's `where:` - and never read off `paid`, which the roll-up maintains asynchronously:
-sized from it, a payment event racing the roll-up asked for more than the guard allows and failed.
-The order is always total: both sides sort by the `order` fields and then by their own primary key,
-so documents sharing a date (every invoice issued that day) settle in creation order, never in
-database order. Give `order` a second field (`[date, number]`) when creation order is not the order
-you mean.
+Not repeated here. The specification describes it: https://www.intentfile.org/spec/totals. Read that page before you write one. If you cannot, say so and leave this part out. Never guess its keys.

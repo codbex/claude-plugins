@@ -2,60 +2,16 @@
 
 # Relations and other models
 
-- `follows` (on a `manyToOne` / `oneToOne` relation, #9326) - the to-one follows a lookup by a value
-  the user types until they pick a record of their own: `follows: "longestPrefix(<text field>)"`
-  (the target whose same-named field holds the longest PROPER prefix of the typed text - an account's
-  parent by its number; a second operand names another target field), `follows: "lookup(<target
-  field>, <text field>)"` or `lookup(<target field>, substring(<text field>, <from>, <length>))` (the
-  ONE target whose field equals the text or a 1-based part of it - a category keyed by the first
-  digit; none or several is no match), or `follows: "<to-one>.<to-one>"` (the record another to-one of
-  the entity points at - a class that follows the parent's; unlike `dependsOn` on a relation it keeps
-  the whole option list). The entity form and the document header select the record while the user
-  types, before save; the server fills it only where it arrives empty, and a record sent is always
-  kept. An update that leaves the relation out (or sends it empty) keeps the stored record while the
-  value it follows is unchanged, or when the stored record is the user's own - it differs from what
-  the stored value gives; otherwise it follows the changed value, to its new match, to the
-  `otherwise:` record or to none, and a `required` relation that finds none refuses the
-  update. A pick that equals the match counts as followed. So a user's own pick cannot be cleared,
-  only replaced. A row stored before this rule whose relation no longer matches its value is not
-  repaired: it reads as the user's own pick. Do not follow a calculated field or relation: it is
-  computed after the lookup. Not on a
-  cross-model, EntityStatus, composition, personal/partner/owner, calculated, `dependsOn`,
-  `fixedAfterCreate`, `init` or subset relation. Use it instead of `calculatedActionOnCreate` when the
-  user should see the value before save.
-  - **A fallback:** the object form `follows: { of: "<expression>", otherwise: <seed id or
-    name> }` names the record of the target taken when nothing matches (no parent, a parent without a
-    class, no or several lookup matches) - "the parent's class, else None". With it the relation may be
-    `required: true`. The form shows the fallback too; a value the user picks still stays.
-  - **Read-only:** `follows:` beside `readOnly: true` is a DERIVED relation - "the category is
-    always the one the number's first digit names". The form shows the picker disabled and previews it
-    as the user types; the server computes it again on every create and every update (REST, imports,
-    create-from, postings, workflow writes) and never takes a caller's value, so a renumbering moves
-    it. It may be `required: true`: when nothing matches and no `otherwise:` is named, the save is
-    refused with a 400 about the field it follows. The field it follows must be one a caller sets (not
-    `readOnly`, not a `number:`). Use it instead of a `calculatedActionOnUpdate` that only looks a
-    record up.
+- `follows` (on a `manyToOne` / `oneToOne` relation, #9326) - the to-one follows a lookup by a value the user types until they pick a record of their own: `follows: "longestPrefix(<text field>)"` (the target whose same-named field holds the longest PROPER prefix of the typed text - an account's parent by its number; a second operand names another target field), `follows: "lookup(<target field>, <text field>)"` or `lookup(<target field>, substring(<text field>, <from>, <length>))` (the ONE target whose field equals the text or a 1-based part of it - a category keyed by the first digit; none or several is no match), or `follows: "<to-one>.<to-one>"` (the record another to-one of the entity points at - a class that follows the parent's; unlike `dependsOn` on a relation it keeps the whole option list). The entity form and the document header select the record while the user types, before save; the server fills it only where it arrives empty, and a record sent is always
+  kept. An update that leaves the relation out (or sends it empty) keeps the stored record while the value it follows is unchanged, or when the stored record is the user's own - it differs from what the stored value gives; otherwise it follows the changed value, to its new match, to the `otherwise:` record or to none, and a `required` relation that finds none refuses the update. A pick that equals the match counts as followed. So a user's own pick cannot be cleared, only replaced. A row stored before this rule whose relation no longer matches its value is not repaired: it reads as the user's own pick. Do not follow a calculated field or relation: it is computed after the lookup. Not on a cross-model, EntityStatus, composition, personal/partner/owner, calculated, `dependsOn`, `fixedAfterCreate`, `init` or subset relation. Use it instead of `calculatedActionOnCreate` when the user should see the value before save.
+  - **A fallback:** the object form `follows: { of: "<expression>", otherwise: <seed id or name> }` names the record of the target taken when nothing matches (no parent, a parent without a class, no or several lookup matches) - "the parent's class, else None". With it the relation may be `required: true`. The form shows the fallback too; a value the user picks still stays.
+  - **Read-only:** `follows:` beside `readOnly: true` is a DERIVED relation - "the category is always the one the number's first digit names". The form shows the picker disabled and previews it as the user types; the server computes it again on every create and every update (REST, imports, create-from, postings, workflow writes) and never takes a caller's value, so a renumbering moves it. It may be `required: true`: when nothing matches and no `otherwise:` is named, the save is refused with a 400 about the field it follows. The field it follows must be one a caller sets (not `readOnly`, not a `number:`). Use it instead of a `calculatedActionOnUpdate` that only looks a record up.
 
-- `show` (on a to-one relation) - a list of the target entity's field names to surface as extra
-  **read-only** columns wherever the relation appears as a lookup column (the master-detail / document
-  allocation tables), e.g. `{ name: CustomerPayment, kind: manyToOne, to: CustomerPayment, model:
-  customer-payments, show: [date, number] }`. The FK lookup already fetches the referenced row to
-  resolve its label, so these columns cost no extra request and work for a cross-model target.
+- `show` (on a to-one relation) - a list of the target entity's field names to surface as extra **read-only** columns wherever the relation appears as a lookup column (the master-detail / document allocation tables), e.g. `{ name: CustomerPayment, kind: manyToOne, to: CustomerPayment, model: customer-payments, show: [date, number] }`. The FK lookup already fetches the referenced row to resolve its label, so these columns cost no extra request and work for a cross-model target.
 
-- `dependsOn` (on a to-one relation OR a field) - **the Depends-On feature**: the control reacts to a
-  sibling to-one relation (`relation:` - the trigger). When the trigger's selection changes, the form
-  loads the trigger's target record, reads `valueFrom` off it (defaults to that target's primary key),
-  and then: a **relation** re-filters its dropdown where its own target's `filterBy` property equals
-  that value (`filterBy` defaults to the target's primary key; a single remaining option is
-  auto-selected), while a **field** simply copies the value (auto-population; `valueFrom` is mandatory,
-  `filterBy` not allowed). `valueFrom`/`filterBy` use the target's authored property names (a field by
-  its lower-camel name, a relation by its declared name). Cross-model triggers and targets are fine.
-  The canonical shapes:
-  - cascade - City narrowed to the chosen Country:
-    `- { name: City, kind: manyToOne, to: City, dependsOn: { relation: Country, filterBy: Country } }`
-  - **several triggers** (relation only) - a list of the mappings above; every trigger that holds a
-    value narrows the picker, an empty one does not. City narrowed to the Region when one is picked,
-    and to the Country otherwise (Region optional):
+- `dependsOn` (on a to-one relation OR a field) - **the Depends-On feature**: the control reacts to a sibling to-one relation (`relation:` - the trigger). When the trigger's selection changes, the form loads the trigger's target record, reads `valueFrom` off it (defaults to that target's primary key), and then: a **relation** re-filters its dropdown where its own target's `filterBy` property equals that value (`filterBy` defaults to the target's primary key; a single remaining option is auto-selected), while a **field** simply copies the value (auto-population; `valueFrom` is mandatory, `filterBy` not allowed). `valueFrom`/`filterBy` use the target's authored property names (a field by its lower-camel name, a relation by its declared name). Cross-model triggers and targets are fine. The canonical shapes:
+  - cascade - City narrowed to the chosen Country: `- { name: City, kind: manyToOne, to: City, dependsOn: { relation: Country, filterBy: Country } }`
+  - **several triggers** (relation only) - a list of the mappings above; every trigger that holds a value narrows the picker, an empty one does not. City narrowed to the Region when one is picked, and to the Country otherwise (Region optional):
     ```yaml
     - name: City
       kind: manyToOne
@@ -64,251 +20,134 @@
         - { relation: Country, filterBy: Country }
         - { relation: Region, filterBy: Region }
     ```
-  - narrow-to-referenced - UoM auto-selected from the product's unit:
-    `- { name: UoM, kind: manyToOne, to: UoM, dependsOn: { relation: Product, valueFrom: UoM } }`
-  - auto-populate - price copied from the chosen product:
-    `- { name: price, type: decimal, dependsOn: { relation: Product, valueFrom: price } }`
-  - **conditional auto-populate** (field only) - WHICH property is copied is picked by a classifier
-    (price levels, partner terms):
+  - narrow-to-referenced - UoM auto-selected from the product's unit: `- { name: UoM, kind: manyToOne, to: UoM, dependsOn: { relation: Product, valueFrom: UoM } }`
+  - auto-populate - price copied from the chosen product: `- { name: price, type: decimal, dependsOn: { relation: Product, valueFrom: price } }`
+  - **conditional auto-populate** (field only) - WHICH property is copied is picked by a classifier (price levels, partner terms):
     ```yaml
     - name: price
       type: decimal
       dependsOn:
         relation: Product
         valueFrom:
-          by: SalesOrder.Customer.priceLevel   # the classifier path
+          by: SalesOrder.Customer.priceLevel # the classifier path
           cases: { 1: wholesalePrice, 2: retailPrice }
-          default: retailPrice                 # optional; no match + no default = no copy
+          default: retailPrice # optional; no match + no default = no copy
     ```
-    The `by` path resolves against the CURRENT form values: an own property (`priceLevel`), a one-hop
-    `<OwnRelation>.<property>` (`Customer.priceLevel` - the related record is fetched), or - on a
-    document item - a path STARTING AT the composition parent relation, i.e. the open document header
-    (`SalesOrder.Customer.priceLevel`: the header's customer is fetched and its price level read).
-    `cases` keys are literals matched against the resolved classifier value; case values (and
-    `default`) are properties of the trigger's target, like a plain `valueFrom`. Harmonia UI only.
-  - **header-mediated auto-populate** (document item field only) - the trigger is a to-one of the open
-    DOCUMENT rather than of the line, so a line field defaults from what the HEADER points at:
+    The `by` path resolves against the CURRENT form values: an own property (`priceLevel`), a one-hop `<OwnRelation>.<property>` (`Customer.priceLevel` - the related record is fetched), or - on a document item - a path STARTING AT the composition parent relation, i.e. the open document header (`SalesOrder.Customer.priceLevel`: the header's customer is fetched and its price level read). `cases` keys are literals matched against the resolved classifier value; case values (and `default`) are properties of the trigger's target, like a plain `valueFrom`. Harmonia UI only.
+  - **header-mediated auto-populate** (document item field only) - the trigger is a to-one of the open DOCUMENT rather than of the line, so a line field defaults from what the HEADER points at:
     ```yaml
     - name: discount
       type: decimal
       dependsOn: { relation: SalesOrder.Customer, valueFrom: standardDiscount }
     ```
-    `relation` is `<composition parent relation>.<header to-one relation>`. A NEW line takes the value
-    as soon as the dialog opens, and changing the header's selection refreshes an open line; an
-    EXISTING line keeps its stored value (the user may have overridden it deliberately). Fields only -
-    a header selection does not filter a line's own dropdown - so `valueFrom` is mandatory and
-    `filterBy` is rejected. Composable with the conditional `valueFrom` above. Harmonia UI only.
-  A `documentStatus` relation can neither declare `dependsOn` nor trigger one (it is a read-only pill).
+    `relation` is `<composition parent relation>.<header to-one relation>`. A NEW line takes the value as soon as the dialog opens, and changing the header's selection refreshes an open line; an EXISTING line keeps its stored value (the user may have overridden it deliberately). Fields only - a header selection does not filter a line's own dropdown - so `valueFrom` is mandatory and `filterBy` is rejected. Composable with the conditional `valueFrom` above. Harmonia UI only. A `documentStatus` relation can neither declare `dependsOn` nor trigger one (it is a read-only pill).
 
-- `where` (on a user-picked to-one relation) - **a static option filter**: a single
-  `<target property>: <literal>` pair that permanently narrows the dropdown's option list to matching
-  target rows. Unlike `dependsOn` (which reacts to a sibling selection) the condition is constant.
-  The property is the target's authored field or to-one relation name; an FK condition uses the seed
-  id. Label-resolution lookups (list/table columns) deliberately keep the full set so historical rows
-  still resolve. Not allowed on a composition parent (preset, never picked) or an `EntityStatus`.
-  Canonical shape - a stock line's Product picker excluding services:
-    `- { name: Product, kind: manyToOne, to: Product, where: { Type: 1 } }`
+- `where` (on a user-picked to-one relation) - **a static option filter**: a single `<target property>: <literal>` pair that permanently narrows the dropdown's option list to matching target rows. Unlike `dependsOn` (which reacts to a sibling selection) the condition is constant. The property is the target's authored field or to-one relation name; an FK condition uses the seed id. Label-resolution lookups (list/table columns) deliberately keep the full set so historical rows still resolve. Not allowed on a composition parent (preset, never picked) or an `EntityStatus`. Canonical shape - a stock line's Product picker excluding services: `- { name: Product, kind: manyToOne, to: Product, where: { Type: 1 } }`
 
-- `label: <text>` / `countryLabels: { <ISO 3166-1 alpha-2>: <text> }` (on a to-one relation or a
-  `subset`, #7650) - **the picker's caption**, exactly as the field keys above: the relation is named
-  for the model, so the chooser, its list column and its details row all read as that identifier
-  until it is labelled. It rides on the relation's own FK property, so it is translated and
-  country-resolved like any field label. A collection relation (`oneToMany`) renders no control of
-  its own and is refused - label the field or relation the generated page actually shows.
-    `- { name: issuer, kind: manyToOne, to: Company, label: Issuing company }`
+- `label: <text>` / `countryLabels: { <ISO 3166-1 alpha-2>: <text> }` (on a to-one relation or a `subset`, #7650) - **the picker's caption**, exactly as the field keys above: the relation is named for the model, so the chooser, its list column and its details row all read as that identifier until it is labelled. It rides on the relation's own FK property, so it is translated and country-resolved like any field label. A collection relation (`oneToMany`) renders no control of its own and is refused - label the field or relation the generated page actually shows. `- { name: issuer, kind: manyToOne, to: Company, label: Issuing company }`
 
-- `pickable: { when: [<target property> != null, ...], else: mark|hide, message: <text> }` on a
-  manyToOne/oneToOne - **a picker rule over the TARGET's rows**: this is how "a customer
-  with incomplete registration data cannot be picked onto an invoice" is declared, so the clerk
-  learns it at the picker instead of when the invoice is refused at Issue. `when` is one comparison
-  or a list (their AND) of `<property> ==|!= <literal>` - the same typed guard grammar a check's
-  `when` takes, over the target's own fields / to-one relations (no path) - plus `<property> != null`
-  (present: neither null nor blank) and `== null` (absent), which test any field type. `else: mark`
-  (the default) lists a failing row disabled with `message` under its name (absent, the rule text
-  is shown); `else: hide` leaves it out. A value the record already holds always keeps its label -
-  a now-failing one stays listed, disabled. **It governs the picker only**: a REST client bypasses
-  any picker, so pair it with the write-side rule (a `requiredWhen` over `Customer.registrationNumber`
-  at the status that needs it). Not on a composition parent, an `EntityStatus`, a subset, or with
-  `leafOnly`. Canonical shape:
-    `- { name: Customer, kind: manyToOne, to: Customer, pickable: { when: [registrationNumber != null, address != null], message: "Registration data incomplete" } }`
+- `pickable: { when: [<target property> != null, ...], else: mark|hide, message: <text> }` on a manyToOne/oneToOne - **a picker rule over the TARGET's rows**: this is how "a customer with incomplete registration data cannot be picked onto an invoice" is declared, so the clerk learns it at the picker instead of when the invoice is refused at Issue. `when` is one comparison or a list (their AND) of `<property> ==|!= <literal>` - the same typed guard grammar a check's `when` takes, over the target's own fields / to-one relations (no path) - plus `<property> != null` (present: neither null nor blank) and `== null` (absent), which test any field type. `else: mark` (the default) lists a failing row disabled with `message` under its name (absent, the rule text is shown); `else: hide` leaves it out. A value the record already holds always keeps its label - a now-failing one stays listed, disabled. **It governs the picker only**: a REST client bypasses
+  any picker, so pair it with the write-side rule (a `requiredWhen` over `Customer.registrationNumber` at the status that needs it). Not on a composition parent, an `EntityStatus`, a subset, or with `leafOnly`. Canonical shape: `- { name: Customer, kind: manyToOne, to: Customer, pickable: { when: [registrationNumber != null, address != null], message: "Registration data incomplete" } }`
 
-- `inlineCreate: false` on a manyToOne/oneToOne - **a picker of existing rows only**: no
-  "New <Entity>" button beside the dropdown in the form, the document header or the document item
-  dialog (the stored value still shows its label). Use it where a row created from the picker would
-  be WRONG, not merely inconvenient: the dialog commits the new row on its own, before the record
-  holding the relation is saved, so the new row's create-time consumers run first - an allocation's
-  payment picker under an `autoAllocate` settlement is the canonical case (the inline payment is
-  spread over the oldest open invoice before the allocation the clerk was entering is saved). Pair it
-  with a create-from that records the target FROM the document (`generates` + `link:`). Not on a
-  collection relation (no picker). `- { name: CustomerPayment, kind: manyToOne, to: CustomerPayment, model: customer-payments, inlineCreate: false }`
+- `inlineCreate: false` on a manyToOne/oneToOne - **a picker of existing rows only**: no "New <Entity>" button beside the dropdown in the form, the document header or the document item dialog (the stored value still shows its label). Use it where a row created from the picker would be WRONG, not merely inconvenient: the dialog commits the new row on its own, before the record holding the relation is saved, so the new row's create-time consumers run first - an allocation's payment picker under an `autoAllocate` settlement is the canonical case (the inline payment is spread over the oldest open invoice before the allocation the clerk was entering is saved). Pair it with a create-from that records the target FROM the document (`generates` + `link:`). Not on a collection relation (no picker). `- { name: CustomerPayment, kind: manyToOne, to: CustomerPayment, model: customer-payments, inlineCreate: false }`
 
-- `hierarchy: <RelationName>` (entity-level) - **tree entities**: names the entity's own optional
-  to-one SELF-relation forming the tree edge (`hierarchy: Parent` with
-  `- { name: Parent, kind: manyToOne, to: <SameEntity> }`). The generated list renders as a
-  tree-table: the list's own columns, the first one indented under an expand chevron with the
-  entity's `icon:`. It shows the flat table while no record has a parent yet, and for a search or a
-  filter; a Tree / Table toggle on the toolbar is remembered per user. Each record offers **Add
-  child**, the create form with the parent preset and locked. The server rejects cycles. A
-  self-FK alone does NOT imply a hierarchy - declare it.
+- `hierarchy: <RelationName>` (entity-level) - **tree entities**: names the entity's own optional to-one SELF-relation forming the tree edge (`hierarchy: Parent` with `- { name: Parent, kind: manyToOne, to: <SameEntity> }`). The generated list renders as a tree-table: the list's own columns, the first one indented under an expand chevron with the entity's `icon:`. It shows the flat table while no record has a parent yet, and for a search or a filter; a Tree / Table toggle on the toolbar is remembered per user. Each record offers **Add child**, the create form with the parent preset and locked. The server rejects cycles. A self-FK alone does NOT imply a hierarchy - declare it.
 
-- `tree: true` (on a same-entity `manyToOne`, #7988) - declares a self-reference a **tree edge**
-  WITHOUT the tree-table UI of `hierarchy:` (a task's parent task, a cost centre's parent): the
-  generated repository refuses (400, naming the relation) a create or update whose parent is the row
-  itself or one of its descendants, under row locks, so two concurrent moves cannot close a cycle
-  together. Optional `treeMessage: "..."` replaces the generated refusal. Refused on anything but an
-  optional, non-composition `manyToOne` onto its own entity. The `hierarchy:` edge is a tree already -
-  do not add `tree:` to it.
+- `tree: true` (on a same-entity `manyToOne`, #7988) - declares a self-reference a **tree edge** WITHOUT the tree-table UI of `hierarchy:` (a task's parent task, a cost centre's parent): the generated repository refuses (400, naming the relation) a create or update whose parent is the row itself or one of its descendants, under row locks, so two concurrent moves cannot close a cycle together. Optional `treeMessage: "..."` replaces the generated refusal. Refused on anything but an optional, non-composition `manyToOne` onto its own entity. The `hierarchy:` edge is a tree already - do not add `tree:` to it.
 
-- `leafOnly: true` (on a to-one relation) - restricts the picker to LEAF nodes of its hierarchical
-  target (childless nodes), depth-indents the options, and the generated REST validation rejects an
-  FK to a node with children (e.g. a journal line references an analytical account, never a
-  synthetic one). The reverse holds too: a target row that leafOnly references already point
-  at cannot gain a child (create or re-parent under it is refused with a 400 naming the references),
-  so a referenced leaf never turns into a group. The target entity must declare `hierarchy`. Canonical pair:
-    `- { name: Account, kind: manyToOne, to: Account, model: accounts, required: true, leafOnly: true }`
+- `leafOnly: true` (on a to-one relation) - restricts the picker to LEAF nodes of its hierarchical target (childless nodes), depth-indents the options, and the generated REST validation rejects an FK to a node with children (e.g. a journal line references an analytical account, never a synthetic one). The reverse holds too: a target row that leafOnly references already point at cannot gain a child (create or re-parent under it is refused with a 400 naming the references), so a referenced leaf never turns into a group. The target entity must declare `hierarchy`. Canonical pair: `- { name: Account, kind: manyToOne, to: Account, model: accounts, required: true, leafOnly: true }`
 
 ### Cross-model references (uses) - reuse entities owned by another intent model
 
-**Use when:** an entity should reference master/reference data owned by a *different* project's
-intent model (e.g. `Customer`, `Country`, `Currency`, `UoM`) instead of redefining it. The owner
-model owns the single table; this model stores an integer FK and renders a dropdown sourced from the
-owner's REST service - it does **not** generate the owner's table / API.
+**Use when:** an entity should reference master/reference data owned by a *different* project's intent model (e.g. `Customer`, `Country`, `Currency`, `UoM`) instead of redefining it. The owner model owns the single table; this model stores an integer FK and renders a dropdown sourced from the owner's REST service - it does **not** generate the owner's table / API.
 
-Declare the dependencies in a top-level `uses:` block, then point a `manyToOne` / `oneToOne` relation
-at the alias with `model:`:
+Declare the dependencies in a top-level `uses:` block, then point a `manyToOne` / `oneToOne` relation at the alias with `model:`:
 
 ```yaml
 name: customers
 uses:
-  - { model: countries }                       # project defaults to the model alias
-  - { model: currencies, project: currencies }  # set project when it differs from the alias
+  - { model: countries } # project defaults to the model alias
+  - { model: currencies, project: currencies } # set project when it differs from the alias
 entities:
   - name: Customer
     fields:
       - { name: id, type: integer, primaryKey: true, generated: true }
       - { name: name, type: string, required: true }
     relations:
-      - { name: Country,  kind: manyToOne, to: Country,  model: countries }   # cross-model reference
+      - { name: Country, kind: manyToOne, to: Country, model: countries } # cross-model reference
       - { name: Currency, kind: manyToOne, to: Currency, model: currencies }
 ```
 
-**Rules:** a cross-model relation must be `manyToOne` / `oneToOne` (it is an association), its
-`model:` must be listed in `uses:`, and it **cannot** be `composition: true` (a detail cannot be
-owned across models). Generate leaf models (the owners) before their consumers so the dropdown
-resolves. Each project is its own `.intent`; all must be published to the same runtime.
+**Rules:** a cross-model relation must be `manyToOne` / `oneToOne` (it is an association), its `model:` must be listed in `uses:`, and it **cannot** be `composition: true` (a detail cannot be owned across models). Generate leaf models (the owners) before their consumers so the dropdown resolves. Each project is its own `.intent`; all must be published to the same runtime.
 
-**An optional dependency (`optional: true`, #7979):** a model that one feature needs and the
-application may not ship - billable expense lines need projects, an HR application has none:
+**An optional dependency (`optional: true`, #7979):** a model that one feature needs and the application may not ship - billable expense lines need projects, an HR application has none:
 
 ```yaml
 uses:
   - { model: projects, optional: true }
 ```
 
-Each Generate decides: with the owner's `.model` in the workspace or published, the model generates
-exactly as with a plain `uses:`. Without it the model generates **without** the owner, and the
-Generate's `warnings` list what it left out:
-- every relation to the owner (no column, no picker) and every list item naming the owner's alias
-  (an `exists` / `notExists` check, a `related:` register, a `generates`, a roll-up, a schedule, a
-  report's union member);
-- what names such a relation by a path from its own entity: the entity's `order:` / `list:` /
-  `subtitle:` entries and **checks** (a `requiredWhen` on it, a `forbidWhen` reading through it), a
-  form's fields, a roll-up `via:` it, and a **report** - the whole report, not just the dimension.
-  The checks after a dropped one keep their translation keys.
+Each Generate decides: with the owner's `.model` in the workspace or published, the model generates exactly as with a plain `uses:`. Without it the model generates **without** the owner, and the Generate's `warnings` list what it left out:
+- every relation to the owner (no column, no picker) and every list item naming the owner's alias (an `exists` / `notExists` check, a `related:` register, a `generates`, a roll-up, a schedule, a report's union member);
+- what names such a relation by a path from its own entity: the entity's `order:` / `list:` / `subtitle:` entries and **checks** (a `requiredWhen` on it, a `forbidWhen` reading through it), a form's fields, a roll-up `via:` it, and a **report** - the whole report, not just the dimension. The checks after a dropped one keep their translation keys.
 
-Refused at parse: such a relation `required: true`, in a `unique:` key or a number series' `per:` (the
-record cannot exist or be told apart without it), and anything else that depends on the owner - a
-field's `dependsOn` from the relation, say - because the model must also generate without it (the
-refusal reads `without the optional uses [projects]: ...`). Custom code under `custom/` that
-imports the owner's generated classes is not covered: it fails to compile without the owner.
+Refused at parse: such a relation `required: true`, in a `unique:` key or a number series' `per:` (the record cannot exist or be told apart without it), and anything else that depends on the owner - a field's `dependsOn` from the relation, say - because the model must also generate without it (the refusal reads `without the optional uses [projects]: ...`). Custom code under `custom/` that imports the owner's generated classes is not covered: it fails to compile without the owner.
 
 ### related - list the records that REFERENCE this entity (read-only register)
 
-**Use when:** an entity is the *target* of an association and its own page should show the records
-pointing at it - a project-month and its per-employee timesheet lines, a customer and its invoices,
-an account and its journal entries, a supplier and its purchase orders. Without it those records
-are only reachable from their own perspective, by filtering.
+**Use when:** an entity is the *target* of an association and its own page should show the records pointing at it - a project-month and its per-employee timesheet lines, a customer and its invoices, an account and its journal entries, a supplier and its purchase orders. Without it those records are only reachable from their own perspective, by filtering.
 
-Declare it on the **referenced** entity (the one the relation points at), never on the referencing
-one:
+Declare it on the **referenced** entity (the one the relation points at), never on the referencing one:
 
 ```yaml
   - name: ProjectTimesheet
     fields:
       - { name: id, type: integer, primaryKey: true, generated: true }
     related:
-      - entity: EmployeeTimesheet          # the referencing entity
-        model: employee-timesheets         # omit when it is declared in THIS model
-        via: projectTimesheet              # omit when it has exactly one relation pointing here
-        label: Employee Timesheets         # omit for the pluralized entity name
-        show: [number, employee, totalHours, status]   # omit for the source's own list columns
+      - entity: EmployeeTimesheet # the referencing entity
+        model: employee-timesheets # omit when it is declared in THIS model
+        via: projectTimesheet # omit when it has exactly one relation pointing here
+        label: Employee Timesheets # omit for the pluralized entity name
+        show: [number, employee, totalHours, status] # omit for the source's own list columns
 ```
 
-The register renders as a read-only grid on the referenced record's form / document page,
-filtered to that record, and each row opens the source's own record page - **there is no add, edit
-or delete**: the listed records have their own lifecycle, pages and processes. That is the whole
-difference from a composition child, which IS edited in place as a detail / document-items
-collection - so a composition child is refused here rather than listed twice.
+The register renders as a read-only grid on the referenced record's form / document page, filtered to that record, and each row opens the source's own record page - **there is no add, edit or delete**: the listed records have their own lifecycle, pages and processes. That is the whole difference from a composition child, which IS edited in place as a detail / document-items collection - so a composition child is refused here rather than listed twice.
 
-**Why the referenced side declares it:** generation is per model and leaf-first, so the model being
-referenced is generated before - and generally knows nothing about - the models that reference it.
-Only the referenced side can say "show these here". A cross-model source is resolved against the
-owner model's generated model file (workspace, else the published registry copy) exactly like a
-cross-model relation, and fails loudly when that model is not there.
+**Why the referenced side declares it:** generation is per model and leaf-first, so the model being referenced is generated before - and generally knows nothing about - the models that reference it. Only the referenced side can say "show these here". A cross-model source is resolved against the owner model's generated model file (workspace, else the published registry copy) exactly like a cross-model relation, and fails loudly when that model is not there.
 
-**Rules:** `entity` is required; a cross-model `model:` must be listed in `uses:`; `via:` is
-required only when the source references this entity through more than one relation (an invoice
-naming the same company as both issuer and recipient) - anything else is refused rather than
-guessed; every `show:` name must be a field or relation of the source - or, when the source is
-`audit: true`, one of its audit columns `CreatedAt`, `CreatedBy`, `UpdatedAt`, `UpdatedBy` (when and
-by whom each listed record was opened: `show: [id, subject, Status, CreatedAt, CreatedBy]`). An audit
-column of a source without `audit: true` is refused.
+**Rules:** `entity` is required; a cross-model `model:` must be listed in `uses:`; `via:` is required only when the source references this entity through more than one relation (an invoice naming the same company as both issuer and recipient) - anything else is refused rather than guessed; every `show:` name must be a field or relation of the source - or, when the source is `audit: true`, one of its audit columns `CreatedAt`, `CreatedBy`, `UpdatedAt`, `UpdatedBy` (when and by whom each listed record was opened: `show: [id, subject, Status, CreatedAt, CreatedBy]`). An audit column of a source without `audit: true` is refused.
 
 ### Many-to-many (n:m) - the intermediate entity
 
-An n:m is always an **intermediate (link) entity** - one row per link, holding a `composition` to
-one side and a `manyToOne` to the other (which may be cross-model via `model:`). You can either let
-`kind: manyToMany` write that entity, or author it yourself.
+An n:m is always an **intermediate (link) entity** - one row per link, holding a `composition` to one side and a `manyToOne` to the other (which may be cross-model via `model:`). You can either let `kind: manyToMany` write that entity, or author it yourself.
 
-**Plain link - use `manyToMany`.** It materializes the link entity `<Declaring><Target>` (or the
-name given by `through:`) with a generated key and both foreign keys, and the link shows as a detail
-grid with a dropdown on the declaring entity's page:
+**Plain link - use `manyToMany`.** It materializes the link entity `<Declaring><Target>` (or the name given by `through:`) with a generated key and both foreign keys, and the link shows as a detail grid with a dropdown on the declaring entity's page:
 
 ```yaml
   - name: Order
     relations:
-      - { name: products, kind: manyToMany, to: Product }                     # -> OrderProduct
-      - { name: tags,     kind: manyToMany, to: Tag, through: OrderTag }      # named link
-      - { name: parts,    kind: manyToMany, to: Part, model: parts }          # cross-model target
+      - { name: products, kind: manyToMany, to: Product } # -> OrderProduct
+      - { name: tags, kind: manyToMany, to: Tag, through: OrderTag } # named link
+      - { name: parts, kind: manyToMany, to: Part, model: parts } # cross-model target
 ```
 
-Declare the n:m on **one** side only (declaring it from both sides is refused - it is one link
-table). The target-picker attributes `where` / `show` / `major` / `size` / `leafOnly` are allowed
-and travel onto the link's target relation; `composition`, `function`, `init`, `dependsOn`,
-`calculatedActionOn*`, `personal`, `partner` and `owner` are refused on a `manyToMany` - they describe a
-hand-authored to-one.
+Declare the n:m on **one** side only (declaring it from both sides is refused - it is one link table). The target-picker attributes `where` / `show` / `major` / `size` / `leafOnly` are allowed and travel onto the link's target relation; `composition`, `function`, `init`, `dependsOn`, `calculatedActionOn*`, `personal`, `partner` and `owner` are refused on a `manyToMany` - they describe a hand-authored to-one.
 
-**Link with bridge data - author the entity.** When the link carries its own fields (a quantity, a
-partial amount, a valid-from date) or its own lifecycle, write it out and drop the `manyToMany`.
-Example - one invoice settled by many payments and one payment across many invoices, each link
-carrying its partial `amount`:
+**Link with bridge data - author the entity.** When the link carries its own fields (a quantity, a partial amount, a valid-from date) or its own lifecycle, write it out and drop the `manyToMany`. Example - one invoice settled by many payments and one payment across many invoices, each link carrying its partial `amount`:
 
 ```yaml
   - name: SalesInvoiceCustomerPayment
     fields:
       - { name: id, type: integer, primaryKey: true, generated: true }
-      - { name: amount, type: decimal, precision: 18, scale: 2, required: true }   # partial allocation
+      - { name: amount, type: decimal, precision: 18, scale: 2, required: true } # partial allocation
     relations:
-      - { name: SalesInvoice,    kind: manyToOne, to: SalesInvoice, composition: true, required: true }
+      - { name: SalesInvoice, kind: manyToOne, to: SalesInvoice, composition: true, required: true }
       - { name: CustomerPayment, kind: manyToOne, to: CustomerPayment, model: customer-payments, required: true }
 ```
 
 ### Subset (subset) - a value set, not a row set
 
-A record often holds a SUBSET of a small lookup's rows - which payment methods a schedule accepts,
-which channels a campaign runs on, which weekdays a rule applies to - with no data on the pairing,
-no navigation from the lookup back, and nothing consuming the pairs as rows. That is a
-`kind: subset` relation, NOT a `manyToMany` (whose link entity would be pure overhead here):
+A record often holds a SUBSET of a small lookup's rows - which payment methods a schedule accepts, which channels a campaign runs on, which weekdays a rule applies to - with no data on the pairing, no navigation from the lookup back, and nothing consuming the pairs as rows. That is a `kind: subset` relation, NOT a `manyToMany` (whose link entity would be pure overhead here):
 
 ```yaml
   - name: Schedule
@@ -318,96 +157,48 @@ no navigation from the lookup back, and nothing consuming the pairs as rows. Tha
       - { name: payerTypes, kind: subset, to: PayerType, required: true }
 ```
 
-The record stores the selected target keys as ONE value - comma-separated, ascending,
-de-duplicated (`"1,3"`); an empty selection is null. That shape is normative and never authorable:
-no type, no length, no pattern, no delimiter (the generated column is a VARCHAR(512) with the
-`^\d+(,\d+)*$` server-side guard). The generated UI renders a searchable multi-select over the
-target's rows on every editable surface, and every list/register/export resolves the keys to their
-labels. A seed row sets the value by the relation's authored name (`payerTypes: "1,3"`) - authored in
-any order, since the shape is settled for you.
+The record stores the selected target keys as ONE value - comma-separated, ascending, de-duplicated (`"1,3"`); an empty selection is null. That shape is normative and never authorable: no type, no length, no pattern, no delimiter (the generated column is a VARCHAR(512) with the `^\d+(,\d+)*$` server-side guard). The generated UI renders a searchable multi-select over the target's rows on every editable surface, and every list/register/export resolves the keys to their labels. A seed row sets the value by the relation's authored name (`payerTypes: "1,3"`) - authored in any order, since the shape is settled for you.
 
-The shape is enforced, not merely documented: the generated repository normalizes the value on every
-write it performs (create, user update and system write alike), and a seed's cell is normalized when
-its CSV is generated - the one write that reaches the table through neither the form nor the
-repository. So `"3,1"` and `"1,1"` from a REST caller, a client-Java writer or a seed all land as
-`"1,3"` and `"1"`, and a value that is not a key list at all is refused rather than repaired. What
-the keys REFERENCE is not checked: an id the lookup does not have is stored and renders as the raw
-key, the same trust a business-layer reference gets everywhere else on the platform.
+The shape is enforced, not merely documented: the generated repository normalizes the value on every write it performs (create, user update and system write alike), and a seed's cell is normalized when its CSV is generated - the one write that reaches the table through neither the form nor the repository. So `"3,1"` and `"1,1"` from a REST caller, a client-Java writer or a seed all land as `"1,3"` and `"1"`, and a value that is not a key list at all is refused rather than repaired. What the keys REFERENCE is not checked: an id the lookup does not have is stored and renders as the raw key, the same trust a business-layer reference gets everywhere else on the platform.
 
-**Attributes:** `to` (mandatory, an entity of THIS model - a cross-model `model:` is rejected: the
-stored keys belong to the owner model's seeds), `required` (means "at least one selected" - the
-column is NOT NULL and an empty selection is refused), `where` (the same single static option
-filter a to-one accepts), `major` (list-column visibility), `size` is accepted but the control
-always spans the full row, `description`.
+**Attributes:** `to` (mandatory, an entity of THIS model - a cross-model `model:` is rejected: the stored keys belong to the owner model's seeds), `required` (means "at least one selected" - the column is NOT NULL and an empty selection is refused), `where` (the same single static option filter a to-one accepts), `major` (list-column visibility), `size` is accepted but the control always spans the full row, `description`.
 
-**Rejected on this kind** (each a parse error): `composition`, `init`, `function`, `dependsOn`,
-`through`, `personal`/`partner`/`owner`, calculated actions, `show`, `leafOnly`, `model:`. A report
-dimension or filter over a subset relation is rejected too - the stored value is one column, so it
-cannot group, join or compare; and an entity-level `unique:` key cannot span it.
+**Rejected on this kind** (each a parse error): `composition`, `init`, `function`, `dependsOn`, `through`, `personal`/`partner`/`owner`, calculated actions, `show`, `leafOnly`, `model:`. A report dimension or filter over a subset relation is rejected too - the stored value is one column, so it cannot group, join or compare; and an entity-level `unique:` key cannot span it.
 
-**When to choose which:** `subset` when the pairing carries no data and nothing consumes rows;
-the moment it needs bridge fields (an amount, a valid-from), reverse navigation (`related:`), a
-`forEach` fan-out, roll-ups or reporting, it has outgrown a value - use `kind: manyToMany` or
-author the intermediate entity. With `history: true` the change trail records the raw key list
-(ids, not labels) - correct by construction.
+**When to choose which:** `subset` when the pairing carries no data and nothing consumes rows; the moment it needs bridge fields (an amount, a valid-from), reverse navigation (`related:`), a `forEach` fan-out, roll-ups or reporting, it has outgrown a value - use `kind: manyToMany` or author the intermediate entity. With `history: true` the change trail records the raw key list (ids, not labels) - correct by construction.
 
 ### resolves - fill a relation from a register valid on a date
 
 **Use when:** a record must be linked to whatever a **register** says applied **on a particular date**
-- "who was driving that vehicle on the violation date", "which price list was in force on the order
-date", "which contract rate applied on the booking date", "who approved for that department on the
-request date". The register rows say "X applied to Y from A to B"; the record carries the match key(s)
-and the date.
+- "who was driving that vehicle on the violation date", "which price list was in force on the order date", "which contract rate applied on the booking date", "who approved for that department on the request date". The register rows say "X applied to Y from A to B"; the record carries the match key(s) and the date.
 
 ```yaml
 resolves:
   - name: identifyDriver
-    event: { onCreate: Fine }               # onCreate or onUpdate, optional `when` guard
-    set: driver                             # the to-one of Fine this fills
-    from: VehicleAssignment                 # the register
-    match: { vehicle: vehicle }             # register property <- record property or PATH (one or more)
-    where: { status: ACTIVE }               # optional: constant register filter (one or more, ANDed)
+    event: { onCreate: Fine } # onCreate or onUpdate, optional `when` guard
+    set: driver # the to-one of Fine this fills
+    from: VehicleAssignment # the register
+    match: { vehicle: vehicle } # register property <- record property or PATH (one or more)
+    where: { status: ACTIVE } # optional: constant register filter (one or more, ANDed)
     between: { start: validFrom, end: validTo, value: violationAt }
-    copy: { rate: rate }                    # optional: register field -> record field, filled on the write
-    outcome: resolution                     # optional string field stamped found/notFound/ambiguous
-    found:     { setStatus: IDENTIFIED }
-    notFound:  { setStatus: UNRESOLVED }     # both failures share the routing status;
-    ambiguous: { setStatus: UNRESOLVED }     # `outcome:` is what tells them apart
+    copy: { rate: rate } # optional: register field -> record field, filled on the write
+    outcome: resolution # optional string field stamped found/notFound/ambiguous
+    found: { setStatus: IDENTIFIED }
+    notFound: { setStatus: UNRESOLVED } # both failures share the routing status;
+    ambiguous: { setStatus: UNRESOLVED } # `outcome:` is what tells them apart
 ```
 
-**The three outcomes are the whole point.** Exactly one covering register row fills the relation. NO
-covering row and MORE THAN ONE covering row both leave it unset - a lookup never picks one of two
-candidates, because a silently-wrong driver (or price, or approver) is worse than an unresolved
-record. Route each outcome with `setStatus` and/or record it with `outcome:` so the unresolved ones
-are a filterable worklist a human can finish, and so a process `decision` can branch on them.
+**The three outcomes are the whole point.** Exactly one covering register row fills the relation. NO covering row and MORE THAN ONE covering row both leave it unset - a lookup never picks one of two candidates, because a silently-wrong driver (or price, or approver) is worse than an unresolved record. Route each outcome with `setStatus` and/or record it with `outcome:` so the unresolved ones are a filterable worklist a human can finish, and so a process `decision` can branch on them.
 
-**Tell the two failures apart with `outcome:`, not with two statuses.** A `generates` guard takes,
-next to its one status term, terms over the source's own **string/text** fields (see *the event axis*),
-so the `outcome:` trace is readable there. One routing status plus an outcome term is the shape to
-reach for: one worklist for the human, one fallback process, and an audit row per failure kind anyway.
-Declare the trace field `readOnly: true` - a guard on a field the user can edit turns "how did this
-record get here" into "what does the field say today", and Generate warns about it.
+**Tell the two failures apart with `outcome:`, not with two statuses.** A `generates` guard takes, next to its one status term, terms over the source's own **string/text** fields (see *the event axis*), so the `outcome:` trace is readable there. One routing status plus an outcome term is the shape to reach for: one worklist for the human, one fallback process, and an audit row per failure kind anyway. Declare the trace field `readOnly: true` - a guard on a field the user can edit turns "how did this record get here" into "what does the field say today", and Generate warns about it.
 
-**Outcomes handled DIFFERENTLY - different people, a different form, a different flow - need two
-TRIGGERS, which is not the same as two statuses.** A process binds at most one trigger and a guard
-list is ANDed, never ORed, so one process cannot cover two statuses; but a process trigger takes the
-same list form the `generates` guard does, so two DIFFERENT processes can both trigger on the one
-routing status and be separated by the outcome term -
-`when: ["Status == UNRESOLVED", "resolution == notFound"]` on one, `"resolution == ambiguous"` on the
-other. That is the shape to reach for when the flows differ. Two processes identical but for their
-trigger STATUS, doing the same thing, are the sign the split was not needed at all.
+**Outcomes handled DIFFERENTLY - different people, a different form, a different flow - need two TRIGGERS, which is not the same as two statuses.** A process binds at most one trigger and a guard list is ANDed, never ORed, so one process cannot cover two statuses; but a process trigger takes the same list form the `generates` guard does, so two DIFFERENT processes can both trigger on the one routing status and be separated by the outcome term - `when: ["Status == UNRESOLVED", "resolution == notFound"]` on one, `"resolution == ambiguous"` on the other. That is the shape to reach for when the flows differ. Two processes identical but for their trigger STATUS, doing the same thing, are the sign the split was not needed at all.
 
-**A `postings:` reaction is the one reason to mint a status per outcome** - a posting's guard is the
-status term alone, no list and no string term, so it cannot read the trace. Every other reaction to a
-lookup's outcomes takes the ANDed list and so can read it: `generates:`, a process `trigger:`,
-`notifications:`, `integrations:`, `outbound:`. So if a posting has to tell the two failures apart,
-give them a status each whatever the flow; otherwise one routing status carries them all.
+**A `postings:` reaction is the one reason to mint a status per outcome** - a posting's guard is the status term alone, no list and no string term, so it cannot read the trace. Every other reaction to a lookup's outcomes takes the ANDed list and so can read it: `generates:`, a process `trigger:`, `notifications:`, `integrations:`, `outbound:`. So if a posting has to tell the two failures apart, give them a status each whatever the flow; otherwise one routing status carries them all.
 
-What is never right is one status plus no outcome term: the two failures are then indistinguishable to
-everything downstream.
+What is never right is one status plus no outcome term: the two failures are then indistinguishable to everything downstream.
 
-Because each outcome's `setStatus:` publishes `-transitioned` (see *which writes are observable*), the
-whole automatic path is bindable without writing any Java:
+Because each outcome's `setStatus:` publishes `-transitioned` (see *which writes are observable*), the whole automatic path is bindable without writing any Java:
 
 ```yaml
 generates:
@@ -444,142 +235,71 @@ processes:
       - { name: done, kind: end }
 ```
 
-**The register is queried by the DOCUMENT, not only by the record.** A `match` value and
-`between.value` may be a **to-one path off the record**, so an invoice LINE can be priced from the
-list its header's customer carries, valid on the header's date - neither of which is a column of the
-line:
+**The register is queried by the DOCUMENT, not only by the record.** A `match` value and `between.value` may be a **to-one path off the record**, so an invoice LINE can be priced from the list its header's customer carries, valid on the header's date - neither of which is a column of the line:
 
 ```yaml
 resolves:
   - name: priceFromList
     event: { onCreate: SalesInvoiceItem }
-    set: priceListItem                                # the line points at the price-list ROW
-    from: PriceListItem                               # PriceList x Product x validity x price
+    set: priceListItem # the line points at the price-list ROW
+    from: PriceListItem # PriceList x Product x validity x price
     match:
-      product: product                                # the line's own column
-      priceList: salesInvoice.customer.priceList      # a path off the line - the header's customer's list
+      product: product # the line's own column
+      priceList: salesInvoice.customer.priceList # a path off the line - the header's customer's list
     between: { start: validFrom, end: validTo, value: salesInvoice.date }
     where: { status: ACTIVE }
-    copy: { price: price }                            # the scalar the found row NAMES
+    copy: { price: price } # the scalar the found row NAMES
 ```
 
-Do **not** reach for `dependsOn` here. Copying the header's list and date down onto every line is a
-UI-time copy: a REST create, a `generates:` create-from (proforma -> invoice) and a schedule fan-out
-(a recurring template) never run it, so the lines produced by exactly the automated paths stay
-unpriced - and the interactive path looks correct, so nothing reports it. A path is resolved on every
-write path, which is the whole reason it is a path and not a column.
+Do **not** reach for `dependsOn` here. Copying the header's list and date down onto every line is a UI-time copy: a REST create, a `generates:` create-from (proforma -> invoice) and a schedule fan-out (a recurring template) never run it, so the lines produced by exactly the automated paths stay unpriced - and the interactive path looks correct, so nothing reports it. A path is resolved on every write path, which is the whole reason it is a path and not a column.
 
-Every segment but the last is a to-one relation; the last is a field or a to-one, whose foreign key is
-then what the register column is matched against. A cross-model relation may only be the **last** hop
-(a projection carries the target's own properties but not its relations, so there is nothing left to
-walk on). Two paths through the same header load it once.
+Every segment but the last is a to-one relation; the last is a field or a to-one, whose foreign key is then what the register column is matched against. A cross-model relation may only be the **last** hop (a projection carries the target's own properties but not its relations, so there is nothing left to walk on). Two paths through the same header load it once.
 
-**`copy:` is for the values the found row NAMES**, as opposed to the relation it points at:
-`{ <register field>: <record field> }`, written only when exactly ONE row covers, and only into a
-field the record does not already carry a value in - so a price a person typed survives while the rest
-of the copy applies. Both sides must be plain fields of the same declared type; a relation on either
-side is refused, because the relation the row points at is what `set:` fills.
+**`copy:` is for the values the found row NAMES**, as opposed to the relation it points at: `{ <register field>: <record field> }`, written only when exactly ONE row covers, and only into a field the record does not already carry a value in - so a price a person typed survives while the rest of the copy applies. Both sides must be plain fields of the same declared type; a relation on either side is refused, because the relation the row points at is what `set:` fills.
 
-**The copy happens on the record's own write, and the form shows it before the save.** The record's
-repository runs the lookup when it creates the record (`onCreate`) or updates it (`onUpdate`), after
-the field defaults and BEFORE the calculated fields and the checks: a line created without a price -
-over REST, by an import, from the form - is stored with the list price, its `net` is computed from
-it, a `required: true` price is satisfied by it, and the document total includes it. In the form, a
-copied field that has a `dependsOn` asks the lookup when the Depends-On fires (the record's
-`POST .../<Entity>Controller/resolve`), so the line dialog shows the list price and its totals before
-the save - the Depends-On value (the product's own price, say) is the fallback when no register row
-covers. So keep the `dependsOn` on the price: it is the default where the list has no row. A field
-without a `dependsOn` is filled on the save. A `defaultValue:` on the copied field counts as a value
+**The copy happens on the record's own write, and the form shows it before the save.** The record's repository runs the lookup when it creates the record (`onCreate`) or updates it (`onUpdate`), after the field defaults and BEFORE the calculated fields and the checks: a line created without a price - over REST, by an import, from the form - is stored with the list price, its `net` is computed from it, a `required: true` price is satisfied by it, and the document total includes it. In the form, a copied field that has a `dependsOn` asks the lookup when the Depends-On fires (the record's `POST .../<Entity>Controller/resolve`), so the line dialog shows the list price and its totals before the save - the Depends-On value (the product's own price, say) is the fallback when no register row covers. So keep the `dependsOn` on the price: it is the default where the list has no row. A field without a `dependsOn` is filled on the save. A `defaultValue:` on the copied field counts as a value
 the record carries - the lookup never replaces it.
 
 **Semantics worth knowing:**
-- The value copied is **derived**: the register must have exactly ONE to-one relation to the same
-  entity as `set:`. Zero or two is an error - name the register's column unambiguously instead. The
-  one exception is a **value-bearing** register, where `set:` points at the register ITSELF
-  (`set: priceListItem` / `from: PriceListItem`): the row carries the value, so the row is what the
-  record links to and the resolved value is that row's own key.
+- The value copied is **derived**: the register must have exactly ONE to-one relation to the same entity as `set:`. Zero or two is an error - name the register's column unambiguously instead. The one exception is a **value-bearing** register, where `set:` points at the register ITSELF (`set: priceListItem` / `from: PriceListItem`): the row carries the value, so the row is what the record links to and the resolved value is that row's own key.
 - A record that already carries the relation is skipped, so a manual correction is never overwritten.
-- **A copied value is part of the record's create (or update)**: every reaction to that event sees it,
-  and the generated handler afterwards only links the covering row and records the outcome.
-- `between.start` / `between.end` are register date fields, `between.value` the record's date. Either
-  bound may be omitted (open-ended = still valid); the end is **inclusive**, and a date-only bound
-  covers its whole day.
-- **A dated series - exchange rates, price changes, tax rates - is `between: { start: date, value:
-  issuedOn, asOf: true }`.** Each row has only the date it takes effect and stands until a newer one
-  replaces it; the lookup takes the NEWEST row whose `start` is on or before `value`. Two rows on that
-  same date are `ambiguous`; none on or before it is `notFound`. `asOf` needs `start` and takes no
-  `end`. Do not model a series with `start` alone (every older row is open-ended, so every lookup is
-  ambiguous) or with a hand-kept `end` (a weekend or holiday with no row is notFound).
-- Only the resolved relation, the copied scalars, the outcome and the status are written - nothing
-  else of the record - and the RESULT (relation + copies + outcome) is written FIRST, separately from
-  the routing status. A
-  status the record cannot take where it stands - an unmodeled `lifecycle:` move, a `checks:`
-  gate - is rejected by the repository, and batching the three meant that rejection discarded the
-  identification and the trace along with it. Split, the routing can fail without taking the work
-  with it: the outcome is amended to `<outcome>-notRouted` (e.g. `found-notRouted`) and logged,
-  so the record itself shows a routed-but-rejected attempt.
-- **`where:` is how a register keeps its history without poisoning its lookups.** `match` can only
-  bind a register column to a column of the RECORD, so "and only the rows that are still valid" has no
-  form there. A register accumulates corrections - the cancelled row stays beside the active one and
-  keeps covering the same period - so without a filter the lookup finds two covering rows, reports
-  `ambiguous` and routes to a human, for a register with exactly one right answer. Quiet, and worse
-  every year. `where: { status: ACTIVE }` restores the intended single match:
+- **A copied value is part of the record's create (or update)**: every reaction to that event sees it, and the generated handler afterwards only links the covering row and records the outcome.
+- `between.start` / `between.end` are register date fields, `between.value` the record's date. Either bound may be omitted (open-ended = still valid); the end is **inclusive**, and a date-only bound covers its whole day.
+- **A dated series - exchange rates, price changes, tax rates - is `between: { start: date, value: issuedOn, asOf: true }`.** Each row has only the date it takes effect and stands until a newer one replaces it; the lookup takes the NEWEST row whose `start` is on or before `value`. Two rows on that same date are `ambiguous`; none on or before it is `notFound`. `asOf` needs `start` and takes no `end`. Do not model a series with `start` alone (every older row is open-ended, so every lookup is ambiguous) or with a hand-kept `end` (a weekend or holiday with no row is notFound).
+- Only the resolved relation, the copied scalars, the outcome and the status are written - nothing else of the record - and the RESULT (relation + copies + outcome) is written FIRST, separately from the routing status. A status the record cannot take where it stands - an unmodeled `lifecycle:` move, a `checks:` gate - is rejected by the repository, and batching the three meant that rejection discarded the identification and the trace along with it. Split, the routing can fail without taking the work with it: the outcome is amended to `<outcome>-notRouted` (e.g. `found-notRouted`) and logged, so the record itself shows a routed-but-rejected attempt.
+- **`where:` is how a register keeps its history without poisoning its lookups.** `match` can only bind a register column to a column of the RECORD, so "and only the rows that are still valid" has no form there. A register accumulates corrections - the cancelled row stays beside the active one and keeps covering the same period - so without a filter the lookup finds two covering rows, reports `ambiguous` and routes to a human, for a register with exactly one right answer. Quiet, and worse every year. `where: { status: ACTIVE }` restores the intended single match:
 
   | id | vehicle | driver | validFrom | validTo | status |
   |---|---|---|---|---|---|
   | 1 | CA1234AB | Petrov | 2026-01-01 | 2026-06-30 | CANCELLED |
   | 2 | CA1234AB | Ivanov | 2026-01-01 | 2026-06-30 | ACTIVE |
 
-  Several pairs are allowed and ANDed (unlike the relation-level `where:`, capped at one pair because
-  it lands in two EDM attributes). A pair naming the register's `function: EntityStatus` relation may
-  use the **seeded name**, resolved on the REGISTER's nomenclature - not the record's, which would be
-  a plausible id from the wrong lifecycle. A pair that repeats a `match` key is refused: on a column
-  already bound to the record a literal either says the same thing twice or contradicts it into
-  matching nothing.
+  Several pairs are allowed and ANDed (unlike the relation-level `where:`, capped at one pair because it lands in two EDM attributes). A pair naming the register's `function: EntityStatus` relation may use the **seeded name**, resolved on the REGISTER's nomenclature - not the record's, which would be a plausible id from the wrong lifecycle. A pair that repeats a `match` key is refused: on a column already bound to the record a literal either says the same thing twice or contradicts it into matching nothing.
 
-**Rules:** `event` binds `onCreate` or `onUpdate` of a declared entity (never `onDelete`); `set` is a
-to-one of that entity; `from` is an entity declared in **this** model; `match` needs at least one pair
-(left = register property, right = a record property or a to-one path off the record); each optional
-`where` key is a register property carrying a scalar literal and may not repeat a `match` key;
-`between.value` is required and every period field must be a `date` or `timestamp` (a path must END at
-one); each optional `copy` pair names a plain field on both sides, of the same type, and may not target
-the filled relation, the `outcome` field, the primary key, or a field another pair already targets;
-`outcome` must be a `string` field of the record, long enough for the values written (9, or 19 once any outcome routes by `setStatus` - the amended trace); a
-`setStatus` needs the record to declare a `function: EntityStatus` relation, and may be a seed id
-or a seeded name.
+**Rules:** `event` binds `onCreate` or `onUpdate` of a declared entity (never `onDelete`); `set` is a to-one of that entity; `from` is an entity declared in **this** model; `match` needs at least one pair (left = register property, right = a record property or a to-one path off the record); each optional `where` key is a register property carrying a scalar literal and may not repeat a `match` key; `between.value` is required and every period field must be a `date` or `timestamp` (a path must END at one); each optional `copy` pair names a plain field on both sides, of the same type, and may not target the filled relation, the `outcome` field, the primary key, or a field another pair already targets; `outcome` must be a `string` field of the record, long enough for the values written (9, or 19 once any outcome routes by `setStatus` - the amended trace); a `setStatus` needs the record to declare a `function: EntityStatus` relation, and may be a seed id or a seeded name.
 
 ### expansions - generate child rows from a date span
 
-A master's from-to span expands into generated child rows, one per unit - vacation day items, loan
-installments, booking days:
+A master's from-to span expands into generated child rows, one per unit - vacation day items, loan installments, booking days:
 
 ```yaml
 expansions:
   - name: installments
-    from: Loan                                    # the span master
-    into: LoanInstallment                         # the generated child (needs a to-one back to Loan)
-    unit: month                                   # day (default) | week | month
-    between: { start: startDate, end: endDate }   # date fields of the master
-    map: { dueDate: period }                      # child date field <- the iterated period date
-    spread: { total: principal, into: amount, round: 2 }  # divide a master total across the rows
-    count: periods                                # optional: write the row count to a master field
+    from: Loan # the span master
+    into: LoanInstallment # the generated child (needs a to-one back to Loan)
+    unit: month # day (default) | week | month
+    between: { start: startDate, end: endDate } # date fields of the master
+    map: { dueDate: period } # child date field <- the iterated period date
+    spread: { total: principal, into: amount, round: 2 } # divide a master total across the rows
+    count: periods # optional: write the row count to a master field
   - name: vacation-days
     from: VacationRequest
     into: VacationDay
     unit: day
     between: { start: fromDate, end: toDate }
-    skipDays: [0, 6]                              # unit day only: skip weekends (0=Sun..6=Sat)
+    skipDays: [0, 6] # unit day only: skip weekends (0=Sun..6=Sat)
     map: { day: period }
-    defaults: { days: 1 }                         # literal child field defaults
+    defaults: { days: 1 } # literal child field defaults
 ```
 
-Semantics: two generated handlers (reconcile on the master's create AND update events) own the
-child set - a span change is applied as a DIFF: the periods that are missing are inserted, the rows
-that fell out of the span are deleted, and every row whose period survives is kept (with whatever was
-edited on it). Never mix hand-entered rows into an expanded child - a row on a period the span does
-not cover is deleted as stale. Rows are written through the child repository (create/delete events
-fire; roll-ups and capacity guards run as for hand-entered rows). With `spread`, the last row absorbs
-the rounding remainder so the shares always sum to the total, and a kept row's share is re-spread
-when the row count changes. The `count` write-back and the
-regeneration are idempotent and event-safe (no cascades). All span/map fields must be `date` typed;
-`spread`/`count` fields numeric.
+Semantics: two generated handlers (reconcile on the master's create AND update events) own the child set - a span change is applied as a DIFF: the periods that are missing are inserted, the rows that fell out of the span are deleted, and every row whose period survives is kept (with whatever was edited on it). Never mix hand-entered rows into an expanded child - a row on a period the span does not cover is deleted as stale. Rows are written through the child repository (create/delete events fire; roll-ups and capacity guards run as for hand-entered rows). With `spread`, the last row absorbs the rounding remainder so the shares always sum to the total, and a kept row's share is re-spread when the row count changes. The `count` write-back and the regeneration are idempotent and event-safe (no cascades). All span/map fields must be `date` typed; `spread`/`count` fields numeric.
