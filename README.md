@@ -23,7 +23,7 @@ The references of the `write-intent` skill are generated from the guide the Inte
 node scripts/sync-intent-guide.mjs 15.66.0
 ```
 
-The script stops when the release added a construct it has no file for: name one in its map. Then raise `version` in the plugin's `plugin.json`, because installed plugins are updated only when it changes.
+The script stops when the release added a construct it has no file for: name one in its map. It also stops when the plugin holds more text than the Claude directory takes: name a part few applications need in `PUBLISHED`, and the reference links to the specification instead. Then raise `version` in the plugin's `plugin.json`, because installed plugins are updated only when it changes.
 
 Then run the [examples](examples), the set the plugin is judged by.
 

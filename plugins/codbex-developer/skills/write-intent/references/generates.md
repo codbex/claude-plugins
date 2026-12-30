@@ -4,107 +4,80 @@
 
 ### generates - create one document from another (create-from)
 
-**Use when:** a record should spawn a new record of another type - often a document in another model:
-generate a `SalesInvoice` from a `ProjectTimesheet`, an `Order` from a `Quote`. It adds a button on the
-source view that, on click, clones the selected record on the server and toasts the result - or, with
-`event:` (below), it runs by itself when the source reaches a state.
+**Use when:** a record should spawn a new record of another type - often a document in another model: generate a `SalesInvoice` from a `ProjectTimesheet`, an `Order` from a `Quote`. It adds a button on the source view that, on click, clones the selected record on the server and toasts the result - or, with `event:` (below), it runs by itself when the source reaches a state.
 
 ```yaml
 generates:
-  - name: invoice-from-timesheet   # unique id; also names the contribution files + the controller class
-    from: ProjectTimesheet         # source entity (loaded by the selected record's id); in THIS model
-                                   #   unless `fromUses` names the model that owns it
-    to: SalesInvoice               # target entity to create
-    uses: sales                    # model alias (from uses:) the target lives in; omit if same model
-    forEntity: ProjectTimesheet    # view that shows the button (defaults to `from`)
-    label: Generate Invoice        # button label (defaults to a humanized name)
-    icon: file-plus                # optional Lucide icon
-    scope: entity                  # 'entity' (per-record, default) or 'page'
-    map:                           # target property <- source property: a field, a to-one relation, or a
-      Customer: Customer           #   one-hop `relation.field` (loaded by FK and copied as a SNAPSHOT)
+  - name: invoice-from-timesheet # unique id; also names the contribution files + the controller class
+    from: ProjectTimesheet # source entity (loaded by the selected record's id); in THIS model
+                                   # unless `fromUses` names the model that owns it
+    to: SalesInvoice # target entity to create
+    uses: sales # model alias (from uses:) the target lives in; omit if same model
+    forEntity: ProjectTimesheet # view that shows the button (defaults to `from`)
+    label: Generate Invoice # button label (defaults to a humanized name)
+    icon: file-plus # optional Lucide icon
+    scope: entity # 'entity' (per-record, default) or 'page'
+    map: # target property <- source property: a field, a to-one relation, or a
+      Customer: Customer # one-hop `relation.field` (loaded by FK and copied as a SNAPSHOT)
       Currency: Currency
       CustomerVatNumber: Customer.vatNumber
-    defaults:                      # target property <- now | literal (string / integer / decimal / boolean)
+    defaults: # target property <- now | literal (string / integer / decimal / boolean)
       InvoiceDate: now
       Note: "Generated from timesheet"
-    items:                         # optional MIRROR form (an OBJECT): clone each source item row
-      from: ProjectTimesheetItem   #   1:1 into a target item row (map = copy, defaults = now/literal)
+    items: # optional MIRROR form (an OBJECT): clone each source item row
+      from: ProjectTimesheetItem # 1:1 into a target item row (map = copy, defaults = now/literal)
       to: SalesInvoiceItem
-      where:                       # optional SOURCE-ROW RULE: only the rows that satisfy every
-        - { field: Status, op: eq, value: APPROVED }    # condition become lines (default: skip
-        - { field: totalHours, op: gt, value: 0 }       # the rest). Same shape as schedules.where.
-      refuse: "Member timesheet is not approved"        # optional: an unqualified row REFUSES the
+      where: # optional SOURCE-ROW RULE: only the rows that satisfy every
+        - { field: Status, op: eq, value: APPROVED } # condition become lines (default: skip
+        - { field: totalHours, op: gt, value: 0 } # the rest). Same shape as schedules.where.
+      refuse: "Member timesheet is not approved" # optional: an unqualified row REFUSES the
                                                         # whole run (400) instead of being left out
-      backLink: BilledInvoice      # optional: each consumed row is marked with the created document
-                                   #   and never generated from again (a to-one of `from` to `to`);
-                                   #   the map must then copy the row's key onto the line
+      backLink: BilledInvoice # optional: each consumed row is marked with the created document
+                                   # and never generated from again (a to-one of `from` to `to`);
+                                   # the map must then copy the row's key onto the line
       map:
         Description: Description
         Amount: Amount
-    fromStatus: [CONFIRMED]        # optional guard: the SOURCE statuses the action may run from
+    fromStatus: [CONFIRMED] # optional guard: the SOURCE statuses the action may run from
                                    # (409 + the button hides elsewhere). A declared sourceStatus
                                    # IMPLIES this guard against itself - no second invoice from an
                                    # already-invoiced proforma.
-    when: ["active == true"]       # optional guard on the SOURCE's own values (forbidWhen grammar:
-    whenMessage: "Activate the template first"   # ==/!=, ANDed list): 409 + this message, button
+    when: ["active == true"] # optional guard on the SOURCE's own values (forbidWhen grammar:
+    whenMessage: "Activate the template first" # ==/!=, ANDed list): 409 + this message, button
                                    # hidden while false. Combines with fromStatus. Click only.
-    sourceStatus: 3                # optional completion hook: the SOURCE's EntityStatus seed id
+    sourceStatus: 3 # optional completion hook: the SOURCE's EntityStatus seed id
                                    # after the target is created (e.g. proforma -> INVOICED)
-    sourceStatusOnRetire: 2        # optional INVERSE of that hook: where the SOURCE returns when the
+    sourceStatusOnRetire: 2 # optional INVERSE of that hook: where the SOURCE returns when the
                                    # target is retired (cancelled/void) or deleted - see "void and reissue".
                                    # Takes a button create-from too, where the hook is what sticks
                                    # the source
 ```
 
-**Which source rows become lines (`items: where:` / `refuse:`).** The mirror form clones every row
-of the source document by default, which is only ever right when the whole document qualifies. It
-usually does not: an unapproved member timesheet must not reach the customer's invoice, and an empty
-one (no hours) is a line the target refuses outright - so ONE bad row used to stop the whole month
-from being invoiced, with nothing the intent could say about it.
+**Which source rows become lines (`items: where:` / `refuse:`).** The mirror form clones every row of the source document by default, which is only ever right when the whole document qualifies. It usually does not: an unapproved member timesheet must not reach the customer's invoice, and an empty one (no hours) is a line the target refuses outright - so ONE bad row used to stop the whole month from being invoiced, with nothing the intent could say about it.
 
 ```yaml
     items:
       from: EmployeeTimesheet
       to: SalesInvoiceItem
       where:
-        - { field: Status,     op: eq, value: APPROVED }   # only approved member timesheets
-        - { field: totalHours, op: gt, value: 0 }          # an empty one is not a line
+        - { field: Status, op: eq, value: APPROVED } # only approved member timesheets
+        - { field: totalHours, op: gt, value: 0 } # an empty one is not a line
       map: { Name: employeeName, Quantity: totalHours, Price: rate }
 ```
 
-`where:` takes the same `{ field, op, value }` triples a `schedules[].where` does - `op` is
-`eq`/`ne`/`gt`/`ge`/`lt`/`le`/`like`, and the value may be a moment (`CURRENT_DATE`,
-`CURRENT_TIMESTAMP-PT30M`), resolved against the clock of the run rather than of the generation. The
-`field` is a field or a to-one relation of the items `from:` entity, and a condition naming its
-`function: EntityStatus` relation may use the **seeded status name** as above (an id is positional -
-inserting a status mid-nomenclature would otherwise silently retarget the rule).
+`where:` takes the same `{ field, op, value }` triples a `schedules[].where` does - `op` is `eq`/`ne`/`gt`/`ge`/`lt`/`le`/`like`, and the value may be a moment (`CURRENT_DATE`, `CURRENT_TIMESTAMP-PT30M`), resolved against the clock of the run rather than of the generation. The `field` is a field or a to-one relation of the items `from:` entity, and a condition naming its `function: EntityStatus` relation may use the **seeded status name** as above (an id is positional - inserting a status mid-nomenclature would otherwise silently retarget the rule).
 
-**Skipping is the default; `refuse:` is the other reading.** An unqualified row left quietly out of
-an invoice and an unqualified row quietly billed are both wrong, for different months, so the
-document says which it means:
+**Skipping is the default; `refuse:` is the other reading.** An unqualified row left quietly out of an invoice and an unqualified row quietly billed are both wrong, for different months, so the document says which it means:
 
 ```yaml
       refuse: "Member timesheet is not approved"
 ```
 
-With it, an unqualified row stops the whole create-from with a 400 carrying that message and the
-keys of the offending rows - which of a hundred lines to go and fix is the caller's whole question.
-`refuse:` requires `where:`; without conditions no row is ever unqualified.
-The message is translated like a check's: it is written into the model's en-US catalog under
-`checks.<action>ItemsRefused`, and a language catalog translates it under the same key - as it does
-the create-from's other refusals (no row qualifies, a missing required `prompt:` input).
+With it, an unqualified row stops the whole create-from with a 400 carrying that message and the keys of the offending rows - which of a hundred lines to go and fix is the caller's whole question. `refuse:` requires `where:`; without conditions no row is ever unqualified. The message is translated like a check's: it is written into the model's en-US catalog under `checks.<action>ItemsRefused`, and a language catalog translates it under the same key - as it does the create-from's other refusals (no row qualifies, a missing required `prompt:` input).
 
-**A rule that qualifies no row refuses either way.** An invoice with no lines is not the invoice
-that was asked for, and it is the harder failure to notice - it exists and counts as the period's
-billing - so the run answers 400 rather than committing the header. Either refusal is decided before
-the header is saved, so a refused run spends no document number and leaves no history entry. An
-items block with no `where:` keeps exactly the behaviour it had.
+**A rule that qualifies no row refuses either way.** An invoice with no lines is not the invoice that was asked for, and it is the harder failure to notice - it exists and counts as the period's billing - so the run answers 400 rather than committing the header. Either refusal is decided before the header is saved, so a refused run spends no document number and leaves no history entry. An items block with no `where:` keeps exactly the behaviour it had.
 
-**Each source row billed exactly once (`items: backLink:`).** Pass-through billing - the billable
-expense lines of a project, its unbilled timesheet days, consumed materials - must not bill a row a
-second time on the next click. Name a to-one of the items `from:` entity to the target, and every
-row that becomes a line is set to the created document in the same transaction. The items `map:`
-must also copy the row's key onto the line, so each line says which row it carries:
+**Each source row billed exactly once (`items: backLink:`).** Pass-through billing - the billable expense lines of a project, its unbilled timesheet days, consumed materials - must not bill a row a second time on the next click. Name a to-one of the items `from:` entity to the target, and every row that becomes a line is set to the created document in the same transaction. The items `map:` must also copy the row's key onto the line, so each line says which row it carries:
 
 ```yaml
 generates:
@@ -113,267 +86,155 @@ generates:
     to: Invoice
     map: { Project: id }
     items:
-      from: ExpenseClaimItem       # need not be the source's own lines: selected by its `Project` FK
+      from: ExpenseClaimItem # need not be the source's own lines: selected by its `Project` FK
       to: InvoiceItem
       where:
         - { field: billable, op: eq, value: true }
-      backLink: BilledInvoice      # ExpenseClaimItem: { name: BilledInvoice, kind: manyToOne, to: Invoice,
-                                   #                     whenTargetDeleted: nullify }
-      map: { name: description, amount: amount, ExpenseClaimItem: id }   # InvoiceItem: { name: ExpenseClaimItem,
-                                   #   kind: manyToOne, to: ExpenseClaimItem } - the row this line carries
+      backLink: BilledInvoice # ExpenseClaimItem: { name: BilledInvoice, kind: manyToOne, to: Invoice,
+                                   # whenTargetDeleted: nullify }
+      map: { name: description, amount: amount, ExpenseClaimItem: id } # InvoiceItem: { name: ExpenseClaimItem,
+                                   # kind: manyToOne, to: ExpenseClaimItem } - the row this line carries
 ```
 
-A row already marked is never selected again (no `where:` condition needed), so a second run that
-finds nothing left answers 400 rather than creating an empty invoice. A row stays consumed only while
-a line carries it: deleting the generated document does to the marks what the relation's
-`whenTargetDeleted` says, and deleting ONE line does the same to the one row it carries - `nullify`
-frees the row for the next run, the default `restrict` refuses the delete while the row points at the
-document (a `cascade` or `keep` mark is left to the document's delete). Without the row's key in the
-items `map:` the intent is refused. A voided (retired) document does NOT clear the marks. Not with
-`items: fromReport:`.
+A row already marked is never selected again (no `where:` condition needed), so a second run that finds nothing left answers 400 rather than creating an empty invoice. A row stays consumed only while a line carries it: deleting the generated document does to the marks what the relation's `whenTargetDeleted` says, and deleting ONE line does the same to the one row it carries - `nullify` frees the row for the next run, the default `restrict` refuses the delete while the row points at the document (a `cascade` or `keep` mark is left to the document's delete). Without the row's key in the items `map:` the intent is refused. A voided (retired) document does NOT clear the marks. Not with `items: fromReport:`.
 
-**Lines from a REPORT's result rows (`items: fromReport:` + `undo:`).** A year close books the
-ledger's own balances: one closing journal with a line per result account, taking its year balance
-off it, and the opposite on the account it closes into. Those numbers are the rows of a
-`kind: balance` report, so the items block reads that report instead of the source's child rows:
+**Lines from a REPORT's result rows (`items: fromReport:` + `undo:`).** A year close books the ledger's own balances: one closing journal with a line per result account, taking its year balance off it, and the opposite on the account it closes into. Those numbers are the rows of a `kind: balance` report, so the items block reads that report instead of the source's child rows:
 
 ```yaml
 generates:
   - name: closeYear
-    from: FiscalYear               # the record the button is on - it supplies the report's parameters
+    from: FiscalYear # the record the button is on - it supplies the report's parameters
     to: Journal
-    map: { Year: id, date: endDate }    # REQUIRED: the source key onto the target (the back-reference)
+    map: { Year: id, date: endDate } # REQUIRED: the source key onto the target (the back-reference)
     items:
-      fromReport: YearBalance      # a kind: balance report (no correspondence)
-      parameters: { fromDate: startDate, toDate: endDate }   # report parameter <- source property
-      to: JournalLine              # the target's composition line entity
-      where:                       # which rows become lines - over the report's columns
+      fromReport: YearBalance # a kind: balance report (no correspondence)
+      parameters: { fromDate: startDate, toDate: endDate } # report parameter <- source property
+      to: JournalLine # the target's composition line entity
+      where: # which rows become lines - over the report's columns
         - { field: Account.ClosingAccount, op: ne, value: null }
       map: { Account: Account.id, debit: closingCredit, credit: closingDebit }
       counter: { Account: Account.ClosingAccount, debit: closingDebit, credit: closingCredit }
-    undo: reverse                  # a second button: books the target's reversals: entry
+    undo: reverse # a second button: books the target's reversals: entry
 ```
 
-- A column is named by its report **dimension** (`Account.id`) or by one of the six balance amounts:
-  `openingDebit`, `openingCredit`, `debit`, `credit`, `closingDebit`, `closingCredit`. An amount goes
-  into a decimal field and only there; a dimension goes into an integer, long or text field or a
-  to-one relation. Group by `Account.id`, not the bare `Account` (that column is the account's label).
-- An amount is written as the **exact decimal** its field holds; a value that would need rounding
-  refuses the run (400) instead of being rounded.
-- `parameters:` must bind `fromDate` and `toDate` (else the report reads all time); a source record
-  holding no value for a bound property refuses the run.
-- `counter:` is the counter line: rows whose counter cells other than the amounts are equal share ONE
-  counter line carrying the sum of their amounts (one line on the profit-and-loss account for all
-  the result accounts closing into it).
-- `where:` compares a column: `eq`/`ne` with a value, or with `null` for "the row holds none";
-  `gt`/`ge`/`lt`/`le` with a number. A run where no row qualifies refuses rather than booking an empty
-  document.
-- **A second run is refused (409)** while a live target back-references the source - one not
-  cancelled and not reversed by a posted reversal. That is why the `map:` must copy the source key.
-- `undo: reverse` adds an **Undo** button on the source. It books the target's declared `reversals:`
-  entry (which must declare `backLink:`) against the live document, and refuses one already reversed
-  or not in the reversal's `when:` status. Once that reversal is posted the original is retired and
-  the source can be run again. Give that reversal no `date:` default if it must book into the closed
-  year.
+- A column is named by its report **dimension** (`Account.id`) or by one of the six balance amounts: `openingDebit`, `openingCredit`, `debit`, `credit`, `closingDebit`, `closingCredit`. An amount goes into a decimal field and only there; a dimension goes into an integer, long or text field or a to-one relation. Group by `Account.id`, not the bare `Account` (that column is the account's label).
+- An amount is written as the **exact decimal** its field holds; a value that would need rounding refuses the run (400) instead of being rounded.
+- `parameters:` must bind `fromDate` and `toDate` (else the report reads all time); a source record holding no value for a bound property refuses the run.
+- `counter:` is the counter line: rows whose counter cells other than the amounts are equal share ONE counter line carrying the sum of their amounts (one line on the profit-and-loss account for all the result accounts closing into it).
+- `where:` compares a column: `eq`/`ne` with a value, or with `null` for "the row holds none"; `gt`/`ge`/`lt`/`le` with a number. A run where no row qualifies refuses rather than booking an empty document.
+- **A second run is refused (409)** while a live target back-references the source - one not cancelled and not reversed by a posted reversal. That is why the `map:` must copy the source key.
+- `undo: reverse` adds an **Undo** button on the source. It books the target's declared `reversals:` entry (which must declare `backLink:`) against the live document, and refuses one already reversed or not in the reversal's `when:` status. Once that reversal is posted the original is retired and the source can be run again. Give that reversal no `date:` default if it must book into the closed year.
 - Not available with `fromUses:`, a cross-model target, or `event:` - it is a click on a local record.
 
-**One row per report row - next year's opening balances (`fromReport:` at the top).** Without a
-header, every qualifying report row becomes one target row of its own:
+**One row per report row - next year's opening balances (`fromReport:` at the top).** Without a header, every qualifying report row becomes one target row of its own:
 
 ```yaml
 generates:
   - name: openingBalances
     from: FiscalYear
     to: OpeningBalance
-    fromReport: YearBalance        # dimensions: [Account.id, Account.ClosingAccount, Partner.id, Document.id]
+    fromReport: YearBalance # dimensions: [Account.id, Account.ClosingAccount, Partner.id, Document.id]
     parameters: { fromDate: startDate, toDate: endDate }
     where:
-      - { field: Account.ClosingAccount, op: eq, value: null }   # balance-sheet accounts
-      - { field: closingBalance, op: ne, value: 0 }              # a settled document carries nothing
-    backReference: Year            # REQUIRED: the target's to-one to the source, written on every row
+      - { field: Account.ClosingAccount, op: eq, value: null } # balance-sheet accounts
+      - { field: closingBalance, op: ne, value: 0 } # a settled document carries nothing
+    backReference: Year # REQUIRED: the target's to-one to the source, written on every row
     map: { Account: Account.id, Partner: Partner.id, Document: Document.id,
            debit: closingNetDebit, credit: closingNetCredit }
-    undo: delete                   # an Undo button: deletes exactly the rows carrying the back-reference
+    undo: delete # an Undo button: deletes exactly the rows carrying the back-reference
 ```
 
-- `map:` reads the report's columns here (there is no header to map the source onto); `defaults:`
-  sets literals on every row. Do not map the `backReference:` - the run writes it.
-- Besides the six totals, both shapes may read the closing balance as one number: `closingBalance`
-  (closing debit minus credit), `closingNetDebit` / `closingNetCredit` (the side it stands on, zero
-  on the other). Derived exactly from the two totals.
-- A second run is refused (409) while any row back-references the source; `undo: delete` deletes
-  them in one unit through the target's repository, and refuses when there is nothing to delete.
-- Group the report by the subledger keys (`Partner.id`, `Document.id`) to carry open items forward
-  per counterparty and document.
+- `map:` reads the report's columns here (there is no header to map the source onto); `defaults:` sets literals on every row. Do not map the `backReference:` - the run writes it.
+- Besides the six totals, both shapes may read the closing balance as one number: `closingBalance` (closing debit minus credit), `closingNetDebit` / `closingNetCredit` (the side it stands on, zero on the other). Derived exactly from the two totals.
+- A second run is refused (409) while any row back-references the source; `undo: delete` deletes them in one unit through the target's repository, and refuses when there is nothing to delete.
+- Group the report by the subledger keys (`Partner.id`, `Document.id`) to carry open items forward per counterparty and document.
 - Not combinable with `items:`, `prompt:`, `link:` or `sourceStatus:`.
 
-**A `map:` source may hop one relation - and that is how you SNAPSHOT a value.** A value is `map`ped
-rather than reached through a relation when the target must keep what was true at the moment it was
-created: an invoice keeps the customer's VAT number as it stood at invoicing, an audit log keeps the
-plate number the check was actually made against. Holding the relation and displaying
-`Customer.vatNumber` in a list is a different thing - it reads the CURRENT value, so a later
-correction silently rewrites every historical row.
+**A `map:` source may hop one relation - and that is how you SNAPSHOT a value.** A value is `map`ped rather than reached through a relation when the target must keep what was true at the moment it was created: an invoice keeps the customer's VAT number as it stood at invoicing, an audit log keeps the plate number the check was actually made against. Holding the relation and displaying `Customer.vatNumber` in a list is a different thing - it reads the CURRENT value, so a later correction silently rewrites every historical row.
 
 ```yaml
     map:
-      Customer: Customer                      # a to-one relation of the source
-      InvoiceDate: violationAt                # a field of the source
-      CustomerVatNumber: Customer.vatNumber   # one hop: loaded by FK, copied as a snapshot
+      Customer: Customer # a to-one relation of the source
+      InvoiceDate: violationAt # a field of the source
+      CustomerVatNumber: Customer.vatNumber # one hop: loaded by FK, copied as a snapshot
 ```
 
-The generated create-from loads the related row **once** by the source's foreign key (two mapped
-fields off the same relation share that one load) and reads through a null guard, so a nullable
-relation is an empty value rather than a failure. It is the same load a notification's
-`relation.field` recipient has always used.
+The generated create-from loads the related row **once** by the source's foreign key (two mapped fields off the same relation share that one load) and reads through a null guard, so a nullable relation is an empty value rather than a failure. It is the same load a notification's `relation.field` recipient has always used.
 
-**Rules:** exactly one hop - a value two relations out belongs in a field of the entity in between.
-The last step must be a **field**, never another relation: copying a foreign key one hop out lands a
-key from a different entity's numbering space in a column that means something else, and because both
-are integers nothing downstream would catch it. Not available in an `items:` map (its source is the
-item row being cloned, so the load would have to run once per row) nor with a `fromUses:` source
-(only the owner model knows that source's relations - author the create-from there instead). A hop
-through a **cross-model** relation is fine. The two ends are not type-checked, exactly as a direct
-`map:` is not - map a string onto a string.
+**Rules:** exactly one hop - a value two relations out belongs in a field of the entity in between. The last step must be a **field**, never another relation: copying a foreign key one hop out lands a key from a different entity's numbering space in a column that means something else, and because both are integers nothing downstream would catch it. Not available in an `items:` map (its source is the item row being cloned, so the load would have to run once per row) nor with a `fromUses:` source (only the owner model knows that source's relations - author the create-from there instead). A hop through a **cross-model** relation is fine. The two ends are not type-checked, exactly as a direct `map:` is not - map a string onto a string.
 
 A schedule's `generate.map` takes the same hop, off the row the cron query returned.
 
-**The KEY side is checked too.** Each `map:` key must name a field or a to-one relation of the
-target (`to:`) - the generator emits `target.<Key> = ...`, so a key the target does not declare is
-not a mis-mapping that shows up at run time, it is Java that does not compile, and client Java
-compiles as one registry-wide batch (one bad key takes every module's beans down). The same check
-applies to an `items:` map (against the items `to:`) and to a schedule's `generate.map`. A
-**cross-model** target (`uses:`) is exempt - its property names live in the owner's `.model` and are
-resolved at generation time.
+**The KEY side is checked too.** Each `map:` key must name a field or a to-one relation of the target (`to:`) - the generator emits `target.<Key> = ...`, so a key the target does not declare is not a mis-mapping that shows up at run time, it is Java that does not compile, and client Java compiles as one registry-wide batch (one bad key takes every module's beans down). The same check applies to an `items:` map (against the items `to:`) and to a schedule's `generate.map`. A **cross-model** target (`uses:`) is exempt - its property names live in the owner's `.model` and are resolved at generation time.
 
-**Cross-model SOURCE (`fromUses:`) - author the create-from on the TARGET's module.** By default the
-`from` entity is local and the target may be foreign (`uses:`). `fromUses:` mirrors that: the SOURCE is
-owned by another model and the TARGET is the local one. Both directions describe the same button; they
-differ only in which module OWNS the generated controller - and that choice decides which module's
-compiled code references which.
+**Cross-model SOURCE (`fromUses:`) - author the create-from on the TARGET's module.** By default the `from` entity is local and the target may be foreign (`uses:`). `fromUses:` mirrors that: the SOURCE is owned by another model and the TARGET is the local one. Both directions describe the same button; they differ only in which module OWNS the generated controller - and that choice decides which module's compiled code references which.
 
 ```yaml
 # authored in `delivery-notes`, whose DeliveryNote already references inventory's GoodsIssue
 generates:
   - name: delivery-note-from-goods-issue
-    from: GoodsIssue               # the SOURCE, owned by...
-    fromUses: inventory            # ...the `inventory` model (declare the alias under uses:)
-    to: DeliveryNote               # the TARGET, local to this model
-    forEntity: GoodsIssue          # must BE the source entity (see below)
+    from: GoodsIssue # the SOURCE, owned by...
+    fromUses: inventory # ...the `inventory` model (declare the alias under uses:)
+    to: DeliveryNote # the TARGET, local to this model
+    forEntity: GoodsIssue # must BE the source entity (see below)
     map:
       Customer: Customer
       GoodsIssue: id
 ```
 
-**Use it when the two modules would otherwise reference each other.** "A generates into B" authored in
-A puts a reference to B's entities inside A's generated controller; if B already holds a foreign key
-back into A (which is usually WHY the create-from exists), the two modules' generated Java is mutually
-dependent - neither compiles, or packages as a jar, before the other. Authoring the same create-from in
-B with `fromUses: A` leaves exactly one edge, B -> A, and the pair is a DAG again. The same reasoning
-made a schedule's source addressable across models.
+**Use it when the two modules would otherwise reference each other.** "A generates into B" authored in A puts a reference to B's entities inside A's generated controller; if B already holds a foreign key back into A (which is usually WHY the create-from exists), the two modules' generated Java is mutually dependent - neither compiles, or packages as a jar, before the other. Authoring the same create-from in B with `fromUses: A` leaves exactly one edge, B -> A, and the pair is a DAG again. The same reasoning made a schedule's source addressable across models.
 
 **Rules specific to a cross-model source:**
-- `fromUses` must be a declared `uses:` alias; the source entity, its items and its status relation are
-  resolved from that owner's `.model` (the same two-source, order-independent resolution a cross-model
-  target uses) - nothing about it is checked against this model.
-- `forEntity` **must equal `from`**. The button is contributed onto the source's view, which the owner
-  project generates; it cannot be hosted on a local view, because no record of a local view carries the
-  source id the endpoint needs.
-- The button registers on the **owner's** `<owner-project>-custom-action` extension point (the point
-  that view reads) while the descriptor file and the controller stay in this project. Contributing to
-  another module's action point is an ordinary, supported use of that point.
-- `sourceStatus:` works: the flip writes through the source's cross-model repository and publishes on
-  the OWNER's `<owner-project>-<perspective>-<Entity>-transitioned` topic, so the owner's postings and
-  integrations observe it exactly as for a local generate. Generation fails loudly if the owner entity
-  declares no `function: EntityStatus` relation.
-- A cross-model source may be combined with a cross-model target (both `fromUses:` and `uses:`); the
-  controller then simply references two foreign models and neither of them references it.
+- `fromUses` must be a declared `uses:` alias; the source entity, its items and its status relation are resolved from that owner's `.model` (the same two-source, order-independent resolution a cross-model target uses) - nothing about it is checked against this model.
+- `forEntity` **must equal `from`**. The button is contributed onto the source's view, which the owner project generates; it cannot be hosted on a local view, because no record of a local view carries the source id the endpoint needs.
+- The button registers on the **owner's** `<owner-project>-custom-action` extension point (the point that view reads) while the descriptor file and the controller stay in this project. Contributing to another module's action point is an ordinary, supported use of that point.
+- `sourceStatus:` works: the flip writes through the source's cross-model repository and publishes on the OWNER's `<owner-project>-<perspective>-<Entity>-transitioned` topic, so the owner's postings and integrations observe it exactly as for a local generate. Generation fails loudly if the owner entity declares no `function: EntityStatus` relation.
+- A cross-model source may be combined with a cross-model target (both `fromUses:` and `uses:`); the controller then simply references two foreign models and neither of them references it.
 
-**Computed line-items (the `items:` LIST form).** When the target's lines are not a 1:1 mirror of a
-source child but must be **computed** from the source record (e.g. one invoice line carrying a
-period's rolled-up total), give `items:` a **list** of synthetic rows instead of the object above.
-The target's line-items child is resolved automatically (never named). Each cell value is an
-expression over the SOURCE record - the same conventions as calculated fields and posting item
-amounts:
+**Computed line-items (the `items:` LIST form).** When the target's lines are not a 1:1 mirror of a source child but must be **computed** from the source record (e.g. one invoice line carrying a period's rolled-up total), give `items:` a **list** of synthetic rows instead of the object above. The target's line-items child is resolved automatically (never named). Each cell value is an expression over the SOURCE record - the same conventions as calculated fields and posting item amounts:
 
 ```yaml
-    items:                         # LIST form => computed synthetic lines over the SOURCE record
-      - name: "Services for {period}"   # string cell: {field} interpolates a source property
-        quantity: 1                     # numeric cell: a Calc arithmetic expression over the source,
-        price: BillableAmount           #   rounded to the target field's scale (a literal is trivial)
-        when: "BillableAmount != 0"     # optional guard: the posting item row's grammar (Calc, null-safe)
+    items: # LIST form => computed synthetic lines over the SOURCE record
+      - name: "Services for {period}" # string cell: {field} interpolates a source property
+        quantity: 1 # numeric cell: a Calc arithmetic expression over the source,
+        price: BillableAmount # rounded to the target field's scale (a literal is trivial)
+        when: "BillableAmount != 0" # optional guard: the posting item row's grammar (Calc, null-safe)
 ```
 
-- A **numeric** target field (decimal/double/integer/long) takes a `Calc` arithmetic expression -
-  identifiers are **PascalCase** source field names (`BillableAmount`, `Hours * Rate`), exactly as
-  posting item amounts are authored; a null field reads as 0.
-- A **string** field takes `{field}` interpolation of source properties, a bare source-property name
-  (a copy), or a plain quoted literal (a caption is not mistaken for a field).
-- A **to-one relation** cell copies the raw source foreign key (a bare source relation name) - the
-  counterparty/dimension the line carries; it is never arithmetic-evaluated.
+- A **numeric** target field (decimal/double/integer/long) takes a `Calc` arithmetic expression - identifiers are **PascalCase** source field names (`BillableAmount`, `Hours * Rate`), exactly as posting item amounts are authored; a null field reads as 0.
+- A **string** field takes `{field}` interpolation of source properties, a bare source-property name (a copy), or a plain quoted literal (a caption is not mistaken for a field).
+- A **to-one relation** cell copies the raw source foreign key (a bare source relation name) - the counterparty/dimension the line carries; it is never arithmetic-evaluated.
 - A `when` cell guards the whole line (the line is created only when the guard holds).
-- The two forms are **mutually exclusive** - a `generates` uses either the object mirror or the list.
-  The list form is not available on a scheduled generate.
+- The two forms are **mutually exclusive** - a `generates` uses either the object mirror or the list. The list form is not available on a scheduled generate.
 
-**Rules:** unique `name`; `from` must be a declared entity in this model (add a `fromUses:` alias when
-the source lives in another model); `to` must be a declared entity (add a `uses:` alias when the target
-lives in another model); `forEntity` must be a declared entity - and must be `from` itself when the
-source is cross-model; `scope` is `entity` or `page` (default `entity`). Every `map` value must be a **field or
-to-one relation** of the source entity - one-hop `relation.field` paths are not yet supported. `map`
-copies a source value; `defaults` sets a constant (`now` = today, rendered in the target field's own
-shape - a `date` field gets today's date, a `month` field the current `YYYY-MM`, a `week` field the
-current `YYYY-Www` - or a literal). Do **not** map
-the target's identity, document number, status or the item->master foreign key: they are left for the
-target to mint - the clone is saved through the **target's** generated repository, so its create-time
-logic (numbering, status init, calculated fields) fires naturally. `sourceStatus` (optional) flips the
-SOURCE record to the given EntityStatus seed id once the target exists - a workflow-style system write
-(no `-updated` re-fire; the source's `-transitioned` topic IS published, so postings/integrations can
-observe it); it requires the `from` entity to declare a `function: EntityStatus` relation.
+**Rules:** unique `name`; `from` must be a declared entity in this model (add a `fromUses:` alias when the source lives in another model); `to` must be a declared entity (add a `uses:` alias when the target lives in another model); `forEntity` must be a declared entity - and must be `from` itself when the source is cross-model; `scope` is `entity` or `page` (default `entity`). Every `map` value must be a **field or to-one relation** of the source entity - one-hop `relation.field` paths are not yet supported. `map` copies a source value; `defaults` sets a constant (`now` = today, rendered in the target field's own shape - a `date` field gets today's date, a `month` field the current `YYYY-MM`, a `week` field the current `YYYY-Www` - or a literal). Do **not** map the target's identity, document number, status or the item->master foreign key: they are left for the target to mint - the clone is saved through the **target's** generated repository, so its create-time
+logic (numbering, status init, calculated fields) fires naturally. `sourceStatus` (optional) flips the SOURCE record to the given EntityStatus seed id once the target exists - a workflow-style system write (no `-updated` re-fire; the source's `-transitioned` topic IS published, so postings/integrations can observe it); it requires the `from` entity to declare a `function: EntityStatus` relation.
 
-Two halves are generated: a client button (a `<name>-generate-action.extension` + `.js` contribution
-to the app's `<project>-custom-action` point, carrying an `endpoint`) and a server-side Java
-`@Controller` (`<ClassName>Generate`, via the `.glue` file) served at
-`/services/java/<project>/gen/events/<module>/<ClassName>Generate/run`. The shared `customActions` store POSTs
-the selected id to that endpoint and toasts the created record (no page dialog).
+Two halves are generated: a client button (a `<name>-generate-action.extension` + `.js` contribution to the app's `<project>-custom-action` point, carrying an `endpoint`) and a server-side Java `@Controller` (`<ClassName>Generate`, via the `.glue` file) served at `/services/java/<project>/gen/events/<module>/<ClassName>Generate/run`. The shared `customActions` store POSTs the selected id to that endpoint and toasts the created record (no page dialog).
 
-**`event:` - mint the document automatically, with nobody clicking.** When the follow-up document must
-be created the moment the source reaches a state - a fine whose responsible person has just been
-identified must produce a declaration document - declare the trigger instead of relying on someone to
-press the button:
+**`event:` - mint the document automatically, with nobody clicking.** When the follow-up document must be created the moment the source reaches a state - a fine whose responsible person has just been identified must produce a declaration document - declare the trigger instead of relying on someone to press the button:
 
 ```yaml
 generates:
   - name: declaration-from-fine
     from: Fine
     to: Declaration
-    event: { onTransition: Fine, when: "Status == IDENTIFIED" }   # or { onCreate: Fine }
+    event: { onTransition: Fine, when: "Status == IDENTIFIED" } # or { onCreate: Fine }
     map:
-      Fine: id                   # REQUIRED with an event: the back-reference, i.e. the guard
+      Fine: id # REQUIRED with an event: the back-reference, i.e. the guard
       Vehicle: Vehicle
       Driver: Driver
     defaults:
       declaredAt: now
-    items:                       # a whole DOCUMENT - header AND items, unlike `posts`
+    items: # a whole DOCUMENT - header AND items, unlike `posts`
       - name: "Fine {number}"
         amount: Amount
 ```
 
 - Exactly one trigger, from either axis:
-  - the source's **lifecycle** - `onTransition` (a status write - a `when: "<StatusRelation> == <status>"`
-    guard is **mandatory**, status by seeded NAME or id) or `onCreate` (the source's insert - the guard is
-    optional, for a source with no status lifecycle). The entity named there must be the SAME one `from:`
-    declares: the event says WHEN, `from:`/`fromUses:` say what and where. Never repeat the model as
-    `model:`.
-  - a **process step** - `onStepReached` / `onStepCompleted: { process: <Process>, step: <step> }`, the
-    same event axis notifications / integrations / departures bind to (see "the event axis"). The process
-    must run ON the source (its `trigger:` entity is the `from:` entity - that record is what the step
-    event is about), the step must be a `userTask` or a `serviceTask`, and the source must be local (a
-    process and its steps belong to the model that declares them). `when:` stays optional here: the step
-    IS the moment. Use it when the follow-up document belongs to a point in a flow rather than to a
-    status - and as the route around a source whose write does not publish a transition.
-- **`when:` may be a LIST of comparisons - their AND - to guard by HOW the status was reached.** When a
-  status converges from more than one path (a `resolves:` lookup routes to it automatically, an
-  officer's task sets it manually), a bare status guard fires on both. The lookup's `outcome:` trace
-  field stamps the provenance (`found` / `notFound` / `ambiguous`), and a list `when` reads it:
+  - the source's **lifecycle** - `onTransition` (a status write - a `when: "<StatusRelation> == <status>"` guard is **mandatory**, status by seeded NAME or id) or `onCreate` (the source's insert - the guard is optional, for a source with no status lifecycle). The entity named there must be the SAME one `from:` declares: the event says WHEN, `from:`/`fromUses:` say what and where. Never repeat the model as `model:`.
+  - a **process step** - `onStepReached` / `onStepCompleted: { process: <Process>, step: <step> }`, the same event axis notifications / integrations / departures bind to (see "the event axis"). The process must run ON the source (its `trigger:` entity is the `from:` entity - that record is what the step event is about), the step must be a `userTask` or a `serviceTask`, and the source must be local (a process and its steps belong to the model that declares them). `when:` stays optional here: the step IS the moment. Use it when the follow-up document belongs to a point in a flow rather than to a status - and as the route around a source whose write does not publish a transition.
+- **`when:` may be a LIST of comparisons - their AND - to guard by HOW the status was reached.** When a status converges from more than one path (a `resolves:` lookup routes to it automatically, an officer's task sets it manually), a bare status guard fires on both. The lookup's `outcome:` trace field stamps the provenance (`found` / `notFound` / `ambiguous`), and a list `when` reads it:
 
   ```yaml
   # SUCCESS log only for the AUTOMATIC identification - the manual path (same status,
@@ -389,40 +250,18 @@ generates:
         - "resolution == found"
   ```
 
-  One status comparison (mandatory for `onTransition`, by seeded name or id) plus any number of
-  `<StringField> ==|!= <literal>` terms against the source's OWN string fields (the literal quoted or a
-  bare word). AND only, equality only, one comparison per property - and guard only fields the platform
-  writes (`readOnly: true`, like a lookup's `outcome:` target): a user-editable guard field means a UI
-  edit silently changes which automations fire, and Generate warns about it. The document that must
-  exist once regardless of path (the Declaration) keeps the bare converged-status guard; only the rules
-  that record HOW it happened need the extra term. The manual path's own log binds `onStepCompleted` on
-  the officer's task, which needs no guard at all.
-- **`map:` must copy the source's `id` onto the target's to-one back to the source** - in BOTH
-  cardinalities. Under the default `mode: once` it is the at-most-once guard: before creating anything the
-  create-from looks for a target that already back-references this source and returns it instead, so an
-  event redelivery - or a click afterwards - is a no-op rather than a duplicate document. Under
-  `mode: append` it is the appended row's provenance. Authoring an event without it is rejected.
-- **That guard belongs to ONE rule.** It asks whether the source already has a row through the
-  back-reference, and cannot tell which rule wrote it - so two event-driven rules sharing a target AND a
-  back-reference divide into a winner and a loser: whichever fires first claims the source forever, and
-  the other hands back that row instead of writing, for that source and every future one. **Disjoint
-  `when:` guards do not save it** (the collision is decided by the target's EXISTENCE, not the condition
-  that led to it), and nothing shows at runtime - the loser looks like a rule whose condition never
-  matched. This is now refused at parse time. To write two kinds of row about one source, give them
-  separate back-references (two to-one relations to the source) or separate targets; declare
-  `mode: append` on **every** one of them if each event should add a row. The same applies to `posts:`
-  through its `idempotentBy:`, and across the two constructs - a `posts:` row satisfies a `generates:`
+  One status comparison (mandatory for `onTransition`, by seeded name or id) plus any number of `<StringField> ==|!= <literal>` terms against the source's OWN string fields (the literal quoted or a bare word). AND only, equality only, one comparison per property - and guard only fields the platform writes (`readOnly: true`, like a lookup's `outcome:` target): a user-editable guard field means a UI edit silently changes which automations fire, and Generate warns about it. The document that must exist once regardless of path (the Declaration) keeps the bare converged-status guard; only the rules that record HOW it happened need the extra term. The manual path's own log binds `onStepCompleted` on the officer's task, which needs no guard at all.
+- **`map:` must copy the source's `id` onto the target's to-one back to the source** - in BOTH cardinalities. Under the default `mode: once` it is the at-most-once guard: before creating anything the create-from looks for a target that already back-references this source and returns it instead, so an event redelivery - or a click afterwards - is a no-op rather than a duplicate document. Under `mode: append` it is the appended row's provenance. Authoring an event without it is rejected.
+- **That guard belongs to ONE rule.** It asks whether the source already has a row through the back-reference, and cannot tell which rule wrote it - so two event-driven rules sharing a target AND a back-reference divide into a winner and a loser: whichever fires first claims the source forever, and the other hands back that row instead of writing, for that source and every future one. **Disjoint `when:` guards do not save it** (the collision is decided by the target's EXISTENCE, not the condition that led to it), and nothing shows at runtime - the loser looks like a rule whose condition never matched. This is now refused at parse time. To write two kinds of row about one source, give them separate back-references (two to-one relations to the source) or separate targets; declare `mode: append` on **every** one of them if each event should add a row. The same applies to `posts:` through its `idempotentBy:`, and across the two constructs - a `posts:` row satisfies a `generates:`
   guard just as well.
-- **`mode:` - the cardinality.** `once` (default, today's behaviour) creates at most one target per
-  source. `append` creates one **per delivered event**: the "a row per step, a row per transition" shape -
-  a log entry, a protocol line, an activity record.
+- **`mode:` - the cardinality.** `once` (default, today's behaviour) creates at most one target per source. `append` creates one **per delivered event**: the "a row per step, a row per transition" shape - a log entry, a protocol line, an activity record.
 
 ```yaml
 processes:
   - name: ClaimApproval
     trigger: { onCreate: Claim }
     steps:
-      - { name: review,   kind: userTask,    args: { assignee: approver, form: ReviewClaim } }
+      - { name: review, kind: userTask, args: { assignee: approver, form: ReviewClaim } }
       - { name: activate, kind: serviceTask, args: { setRelationField: Status, value: ACTIVE } }
 
 generates:
@@ -432,33 +271,17 @@ generates:
     to: LogEntry
     event: { onStepCompleted: { process: ClaimApproval, step: activate }, mode: append }
     map:
-      Claim: id                # back-reference: REQUIRED in both modes (the row's provenance here)
+      Claim: id # back-reference: REQUIRED in both modes (the row's provenance here)
       amount: amount
     defaults:
-      step: "activate"         # which moment this row records - a literal per generates block
+      step: "activate" # which moment this row records - a literal per generates block
       date: now
 ```
 
-- **`append` is the ABSENCE of a guard, not a state-aware one.** Every qualifying event appends a row,
-  including a redelivery (the step topic is published after commit and is not transactional with the
-  step - the same at-least-once contract the event axis states for `outbound`). It is therefore the wrong
-  answer to "I voided the document and cannot regenerate it": that is what the retiring-`stage:`
-  guard below does, on `mode: once` - not a cardinality that would also mint a document on every
-  later event. Anything that must exist at most once keeps `mode: once`.
-- **The button is dropped by default** (declaring an event is how you say nobody has to click). Add
-  `button: true` to keep both triggers; the button then shares the cardinality of the event.
-- `sourceStatus:` composes normally (the flip happens after the target exists, and cannot re-trigger the
-  create-from because the guard has already claimed the source).
-- **A RETIRED target stops blocking - and `sourceStatusOnRetire:` is what lets the replacement be minted
-  without a click.** The at-most-once guard reads the target's `stage:` classification: a target whose
-  status is classified `cancelled` or `void` is retired, so the guard steps over it and the source may
-  be generated from again - void and reissue. A `draft` or `live` target still blocks, so redelivery
-  idempotence is untouched, and the retired document is kept, never edited or re-pointed. That frees the
-  slot; but where `sourceStatus:` is declared nothing could refill it. The completion hook moved the
-  source OFF the status its own trigger qualifies on - deliberately - and the ordinary lifecycle graph
-  declares no edge back, so no qualifying event is ever published again: an event-only create-from had
-  no reissue path at all, and only a shared `button: true` could raise the replacement - and a
-  BUTTON-only one is no better off, the implied `fromStatus` deny refusing the second click.
+- **`append` is the ABSENCE of a guard, not a state-aware one.** Every qualifying event appends a row, including a redelivery (the step topic is published after commit and is not transactional with the step - the same at-least-once contract the event axis states for `outbound`). It is therefore the wrong answer to "I voided the document and cannot regenerate it": that is what the retiring-`stage:` guard below does, on `mode: once` - not a cardinality that would also mint a document on every later event. Anything that must exist at most once keeps `mode: once`.
+- **The button is dropped by default** (declaring an event is how you say nobody has to click). Add `button: true` to keep both triggers; the button then shares the cardinality of the event.
+- `sourceStatus:` composes normally (the flip happens after the target exists, and cannot re-trigger the create-from because the guard has already claimed the source).
+- **A RETIRED target stops blocking - and `sourceStatusOnRetire:` is what lets the replacement be minted without a click.** The at-most-once guard reads the target's `stage:` classification: a target whose status is classified `cancelled` or `void` is retired, so the guard steps over it and the source may be generated from again - void and reissue. A `draft` or `live` target still blocks, so redelivery idempotence is untouched, and the retired document is kept, never edited or re-pointed. That frees the slot; but where `sourceStatus:` is declared nothing could refill it. The completion hook moved the source OFF the status its own trigger qualifies on - deliberately - and the ordinary lifecycle graph declares no edge back, so no qualifying event is ever published again: an event-only create-from had no reissue path at all, and only a shared `button: true` could raise the replacement - and a BUTTON-only one is no better off, the implied `fromStatus` deny refusing the second click.
   `sourceStatusOnRetire:` declares the move back, so the reissue becomes the ORDINARY path:
 
   ```yaml
@@ -468,94 +291,43 @@ generates:
       to: Invoice
       event: { onTransition: Proforma, when: "Status == APPROVED" }
       map: { Proforma: id }
-      sourceStatus: INVOICED           # forward: the proforma is done once the invoice exists
-      sourceStatusOnRetire: APPROVED   # back: voiding the invoice returns it - and the trigger re-fires
+      sourceStatus: INVOICED # forward: the proforma is done once the invoice exists
+      sourceStatusOnRetire: APPROVED # back: voiding the invoice returns it - and the trigger re-fires
   ```
 
-  Retiring the invoice returns the proforma to APPROVED through one targeted status write that carries
-  the source's `-transitioned` with it; the trigger re-fires, the guard steps over the retired invoice,
-  and the replacement is minted. It acts only while the source still stands where this rule's own hook
-  left it AND no target of that source still counts - the create-from's own guard asked from the other
-  end, which is what makes it idempotent with no marker column: a redelivered retirement arriving after
-  the replacement exists finds a live target and does nothing.
+  Retiring the invoice returns the proforma to APPROVED through one targeted status write that carries the source's `-transitioned` with it; the trigger re-fires, the guard steps over the retired invoice, and the replacement is minted. It acts only while the source still stands where this rule's own hook left it AND no target of that source still counts - the create-from's own guard asked from the other end, which is what makes it idempotent with no marker column: a redelivered retirement arriving after the replacement exists finds a live target and does nothing.
 
-  DELETING the target returns the source the same way, in the delete's own transaction: a deleted
-  draft is the document that never existed, so the source stands where it stood before it - on an
-  event-driven rule the trigger then re-fires and mints a fresh draft, as after a void. Without
-  `sourceStatusOnRetire:` neither a void nor a delete moves the source back - declare it whenever
-  the target may be voided or deleted.
+  DELETING the target returns the source the same way, in the delete's own transaction: a deleted draft is the document that never existed, so the source stands where it stood before it - on an event-driven rule the trigger then re-fires and mints a fresh draft, as after a void. Without `sourceStatusOnRetire:` neither a void nor a delete moves the source back - declare it whenever the target may be voided or deleted.
 
-  It requires `sourceStatus:` to invert and must name a DIFFERENT status. It does NOT require an
-  `event:`: a BUTTON create-from carries no at-most-once guard, but its completion hook flips
-  the source off the status the button is offered from and the implied `fromStatus` deny then refuses
-  the second click, so the source is just as stuck and the declared inverse is the only move back - the
-  reopen is emitted for that shape too, without the guard's stage-aware step-over, which belongs to a
-  guard it does not have. The target's nomenclature must classify a retiring `stage:`. A CROSS-MODEL
-  target (`uses:`, #7954) is classified in its owner model, which publishes the classification on its
-  `.model`, so the reopen is generated HERE, in the source's module, listening on the owner's topic - a
-  milestone billed into another module's invoice returns when that invoice is voided. The owner must
-  classify its seed rows (`stage: cancelled|void`) and be generated first, and the `map:` must still copy
-  the source's key onto a target property (a plain integer field there - the owner cannot name this
-  module); `mode: append` is refused (no guard, so no slot to free); and
-  when the source declares a `lifecycle:`, the graph must declare the edge from `sourceStatus` back to
-  it - that is exactly where the source stands when the retirement arrives. Return to a status a PERSON must move on (a `DRAFT`
-  for correction) when the reissue should be reviewed rather than immediate: the reopen only publishes
-  the transition, and the trigger's own `when:` decides whether anything fires.
-- Use this over `posts` when the result is a **document with line items**: `posts` writes flat mapped
-  rows and cannot reference the freshly created header. Use it over a `generates` button plus a `wait`
-  step when the step would be waiting for a human to remember to click - an unclicked record parks its
-  process instance forever.
+  It requires `sourceStatus:` to invert and must name a DIFFERENT status. It does NOT require an `event:`: a BUTTON create-from carries no at-most-once guard, but its completion hook flips the source off the status the button is offered from and the implied `fromStatus` deny then refuses the second click, so the source is just as stuck and the declared inverse is the only move back - the reopen is emitted for that shape too, without the guard's stage-aware step-over, which belongs to a guard it does not have. The target's nomenclature must classify a retiring `stage:`. A CROSS-MODEL target (`uses:`, #7954) is classified in its owner model, which publishes the classification on its `.model`, so the reopen is generated HERE, in the source's module, listening on the owner's topic - a milestone billed into another module's invoice returns when that invoice is voided. The owner must classify its seed rows (`stage: cancelled|void`) and be generated first, and the `map:` must still copy
+  the source's key onto a target property (a plain integer field there - the owner cannot name this module); `mode: append` is refused (no guard, so no slot to free); and when the source declares a `lifecycle:`, the graph must declare the edge from `sourceStatus` back to it - that is exactly where the source stands when the retirement arrives. Return to a status a PERSON must move on (a `DRAFT` for correction) when the reissue should be reviewed rather than immediate: the reopen only publishes the transition, and the trigger's own `when:` decides whether anything fires.
+- Use this over `posts` when the result is a **document with line items**: `posts` writes flat mapped rows and cannot reference the freshly created header. Use it over a `generates` button plus a `wait` step when the step would be waiting for a human to remember to click - an unclicked record parks its process instance forever.
 
-**Prompted input (`prompt:`).** Use when the target needs a value or two that CANNOT be derived from
-the source - the canonical case is manual payment allocation on an issued invoice: which payment, and
-how much (an allocation is often partial). `prompt:` declares a small input form shown before the
-target is created; without it a `generates` button fires immediately and every target value must come
-from `map`/`defaults`. It also reaches a child record on an **immutable** document, because per-record
-action buttons are not gated on mutability (the same reason Void works on an issued invoice) - the
-sibling of `locksWithMaster: false`, which reopens the child's own panel: use the panel when the rows
-are ordinary data entry, and a prompted action when the create is a guided one - a narrowed form over
-values the source mostly derives.
+**Prompted input (`prompt:`).** Use when the target needs a value or two that CANNOT be derived from the source - the canonical case is manual payment allocation on an issued invoice: which payment, and how much (an allocation is often partial). `prompt:` declares a small input form shown before the target is created; without it a `generates` button fires immediately and every target value must come from `map`/`defaults`. It also reaches a child record on an **immutable** document, because per-record action buttons are not gated on mutability (the same reason Void works on an issued invoice) - the sibling of `locksWithMaster: false`, which reopens the child's own panel: use the panel when the rows are ordinary data entry, and a prompted action when the create is a guided one - a narrowed form over values the source mostly derives.
 
 ```yaml
 generates:
   - name: allocate-payment
     from: SalesInvoice
-    to: SalesInvoiceCustomerPayment  # a composition child of the forEntity (required with prompt:)
+    to: SalesInvoiceCustomerPayment # a composition child of the forEntity (required with prompt:)
     label: Allocate Payment
     icon: link
     map:
-      SalesInvoice: id               # the clicked record becomes the child's master FK
-      Customer: Customer             # derived values stay mapped - only prompt what cannot be derived
+      SalesInvoice: id # the clicked record becomes the child's master FK
+      Customer: Customer # derived values stay mapped - only prompt what cannot be derived
     prompt:
-      - { field: CustomerPayment, required: true }   # which payment - a to-one relation of the target
-      - { field: amount, required: true }            # how much - a field of the target
+      - { field: CustomerPayment, required: true } # which payment - a to-one relation of the target
+      - { field: amount, required: true } # how much - a field of the target
 ```
 
-- Each `prompt` entry names a **field or to-one relation of the TARGET** entity; the dialog's controls
-  are typed from the target's own definitions, so the target's `dependsOn:` declarations apply
-  unchanged (the payment list narrows to the invoice's customer, `amount` defaults to the picked
-  payment's amount - all authored on the target already).
-- `required: true` is enforced in the dialog AND by the generated controller (400 before anything is
-  written); an absent optional input leaves the target's own default in place.
-- `default: <source property>` pre-fills the input from the record the action runs on (a
-  payment's amount from the invoice's `balance`) and is applied by the controller to an input left
-  empty, so a defaulted required input is never missing. It names a field of the SOURCE of the same
-  type (or, for a prompted to-one, a to-one of the source to the same entity).
-- Prompted values are set on the target AFTER `map`/`defaults`; a property may not be both prompted
-  and mapped/defaulted (exactly one writer - parser-rejected).
-- A target that is a **composition child of `forEntity`** renders the dialog from its own detail
-  metadata (its `dependsOn:` cascade included). Any other target - a standalone entity, or one of
-  another model (`uses:`, #7748) - renders it from controls the generated action carries (field type,
-  caption, and for a to-one the picker of its target, a third model's included); those controls have
-  no `dependsOn` cascade.
-- Constraints (parser-enforced): `scope` must be `entity`, a `timestamp` field cannot be prompted yet,
-  and `prompt:` cannot be combined with `event:` - an event-driven create-from runs with nobody there
-  to answer the form.
+- Each `prompt` entry names a **field or to-one relation of the TARGET** entity; the dialog's controls are typed from the target's own definitions, so the target's `dependsOn:` declarations apply unchanged (the payment list narrows to the invoice's customer, `amount` defaults to the picked payment's amount - all authored on the target already).
+- `required: true` is enforced in the dialog AND by the generated controller (400 before anything is written); an absent optional input leaves the target's own default in place.
+- `default: <source property>` pre-fills the input from the record the action runs on (a payment's amount from the invoice's `balance`) and is applied by the controller to an input left empty, so a defaulted required input is never missing. It names a field of the SOURCE of the same type (or, for a prompted to-one, a to-one of the source to the same entity).
+- Prompted values are set on the target AFTER `map`/`defaults`; a property may not be both prompted and mapped/defaulted (exactly one writer - parser-rejected).
+- A target that is a **composition child of `forEntity`** renders the dialog from its own detail metadata (its `dependsOn:` cascade included). Any other target - a standalone entity, or one of another model (`uses:`, #7748) - renders it from controls the generated action carries (field type, caption, and for a to-one the picker of its target, a third model's included); those controls have no `dependsOn` cascade.
+- Constraints (parser-enforced): `scope` must be `entity`, a `timestamp` field cannot be prompted yet, and `prompt:` cannot be combined with `event:` - an event-driven create-from runs with nobody there to answer the form.
 
-**Say what the button does (`description:`, `submit:`, prompt `help:`, #9197).** A create-from's
-dialog shows the action's label and its inputs, which does not tell the person pressing it what
-happens next - whether anything is sent, what is created. Declare it, with the same keys a `call:`
-action's dialog has:
+**Say what the button does (`description:`, `submit:`, prompt `help:`, #9197).** A create-from's dialog shows the action's label and its inputs, which does not tell the person pressing it what happens next - whether anything is sent, what is created. Declare it, with the same keys a `call:` action's dialog has:
 
 ```yaml
 generates:
@@ -564,36 +336,19 @@ generates:
     to: Callback
     label: Record Callback
     description: "Records that {Customer} was called back about ticket {number}. No e-mail is sent."
-    submit: Record                         # the run button; default "Run"
+    submit: Record # the run button; default "Run"
     map: { Ticket: id }
     prompt:
       - { field: outcome, required: true, help: "What the customer said, in a sentence." }
 ```
 
-- `description:` is one paragraph under the dialog's title - in the prompt, and in the plain confirm
-  of a create-from WITHOUT a `prompt:`. It may name properties of the record the button is on as
-  `{property}`: a field, a to-one relation (its display text), the `Name` a `label:` generates or a
-  collection path the entity's `list:` shows. An unknown property is refused at parse; so is any
-  placeholder on `scope: page` (no record) or over a cross-model source (`fromUses:`) - a text
-  without placeholders is fine on both.
+- `description:` is one paragraph under the dialog's title - in the prompt, and in the plain confirm of a create-from WITHOUT a `prompt:`. It may name properties of the record the button is on as `{property}`: a field, a to-one relation (its display text), the `Name` a `label:` generates or a collection path the entity's `list:` shows. An unknown property is refused at parse; so is any placeholder on `scope: page` (no record) or over a cross-model source (`fromUses:`) - a text without placeholders is fine on both.
 - `submit:` is the caption of the dialog's run button, in the prompt and the confirm.
 - `help:` on a `prompt` entry is one line under that input's control. It takes no placeholders.
-- All three are translated like the action's label: the generated catalog carries them under
-  `<model>-model.actionTexts.<name>` (`description`, `submit`, `help.<Property>`), so a translator's
-  `i18n/<locale>/<model>.model.json` translates the dialog; a placeholder stays `{property}` in the
-  translation and may move within the sentence.
-- They are the BUTTON's dialog: refused together with `button: false`. A transition's `prompt:`
-  entry takes no `help:`.
+- All three are translated like the action's label: the generated catalog carries them under `<model>-model.actionTexts.<name>` (`description`, `submit`, `help.<Property>`), so a translator's `i18n/<locale>/<model>.model.json` translates the dialog; a placeholder stays `{property}` in the translation and may move within the sentence.
+- They are the BUTTON's dialog: refused together with `button: false`. A transition's `prompt:` entry takes no `help:`.
 
-**Record it FROM the document it settles (`link:`, #7748).** When the target is recorded from a
-document and must be linked back to it - a payment recorded from the invoice it pays - `link:` writes
-one row of a composition child of the SOURCE (the allocation) in the SAME unit of work as the target:
-its composition relation set to the source, its to-one to the target set to the new target, its fields
-copied from the target by `map: { <link field>: <target field> }`. It goes through the link entity's
-own repository, so what that repository enforces still holds (the capacity guard of a roll-up over it
-among them) and a refusal takes the target back with it (400, nothing saved). The target's events are
-published only after the unit commits, so an `autoAllocate` settlement sees the payment already fully
-allocated and spreads nothing - this is THE way to record a payment against one particular invoice when
+**Record it FROM the document it settles (`link:`, #7748).** When the target is recorded from a document and must be linked back to it - a payment recorded from the invoice it pays - `link:` writes one row of a composition child of the SOURCE (the allocation) in the SAME unit of work as the target: its composition relation set to the source, its to-one to the target set to the new target, its fields copied from the target by `map: { <link field>: <target field> }`. It goes through the link entity's own repository, so what that repository enforces still holds (the capacity guard of a roll-up over it among them) and a refusal takes the target back with it (400, nothing saved). The target's events are published only after the unit commits, so an `autoAllocate` settlement sees the payment already fully allocated and spreads nothing - this is THE way to record a payment against one particular invoice when
 a settlement is configured. Pair it with `inlineCreate: false` on the allocation's payment picker.
 
 ```yaml
@@ -607,19 +362,13 @@ generates:
     map: { Customer: Customer, Currency: Currency, Company: Company }
     defaults: { date: now }
     prompt:
-      - { field: amount, required: true, default: balance }   # pre-filled from the invoice
+      - { field: amount, required: true, default: balance } # pre-filled from the invoice
       - { field: Method, required: true }
       - { field: reference }
     link:
-      entity: SalesInvoiceCustomerPayment   # composition child of SalesInvoice, in this model
-      map: { amount: amount }               # link field <- created target field (same type)
+      entity: SalesInvoiceCustomerPayment # composition child of SalesInvoice, in this model
+      map: { amount: amount } # link field <- created target field (same type)
 ```
 
-- The link entity must live in the source's model, declare the composition to-one to the source and
-  exactly ONE to-one to the target; with several, name it with `relation:`. A cross-model source
-  (`fromUses:`) cannot carry a `link:`.
-- The create-from holds the link row to its controller's validation: the ungated row checks
-  (`compare`, `agree`, `exists`, `forbidWhen`, `requiredWhen` without a `status:`) and the required, length and
-  pattern rules refuse the whole run with a 400. So a check on the link entity must hold for the row
-  the create-from writes - a value check (`amount >= 0`) belongs there, an always-true guard does not.
-  To keep people from writing the junction by hand, declare `systemWritten: true` on it.
+- The link entity must live in the source's model, declare the composition to-one to the source and exactly ONE to-one to the target; with several, name it with `relation:`. A cross-model source (`fromUses:`) cannot carry a `link:`.
+- The create-from holds the link row to its controller's validation: the ungated row checks (`compare`, `agree`, `exists`, `forbidWhen`, `requiredWhen` without a `status:`) and the required, length and pattern rules refuse the whole run with a 400. So a check on the link entity must hold for the row the create-from writes - a value check (`amount >= 0`) belongs there, an always-true guard does not. To keep people from writing the junction by hand, declare `systemWritten: true` on it.
