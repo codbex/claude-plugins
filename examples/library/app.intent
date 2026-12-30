@@ -1,0 +1,47 @@
+name: library
+description: The books, members and loans of a town library
+
+entities:
+  # One row per title. The copies are a number, the library does not track each of them.
+  - name: Book
+    icon: book
+    fields:
+      - { name: id,     type: integer, primaryKey: true, generated: true }
+      - { name: isbn,   type: string, length: 17, required: true, unique: true }
+      - { name: title,  type: string, length: 200, required: true }
+      - { name: author, type: string, length: 200, required: true }
+      - { name: copies, type: integer, required: true, defaultValue: 1 }
+
+  - name: Member
+    icon: users
+    fields:
+      - { name: id,    type: integer, primaryKey: true, generated: true }
+      - { name: name,  type: string, length: 200, required: true }
+      - { name: email, type: string, length: 320, required: true, format: email }
+
+  - name: LoanStatus
+    function: Setting
+    fields:
+      - { name: id,   type: integer, primaryKey: true, generated: true }
+      - { name: name, type: string, length: 50, required: true }
+
+  - name: Loan
+    icon: calendar
+    fields:
+      - { name: id,       type: integer, primaryKey: true, generated: true }
+      - { name: lentOn,   type: date, required: true }
+      - { name: dueOn,    type: date, required: true }
+    relations:
+      - { name: book,   kind: manyToOne, to: Book, required: true }
+      - { name: member, kind: manyToOne, to: Member, required: true }
+      - { name: status, kind: manyToOne, to: LoanStatus, function: EntityStatus, init: 1 }
+    checks:
+      # The desk types the dates by hand, and typed them the wrong way round once a week.
+      - { kind: compare, field: dueOn, op: ge, than: lentOn, message: "The due date must not be before the day of the loan" }
+
+seeds:
+  - name: loan-statuses
+    entity: LoanStatus
+    rows:
+      - { id: 1, name: OUT }
+      - { id: 2, name: RETURNED }

@@ -44,7 +44,17 @@ When two references say different things, the one that describes the construct i
 ## Easy to get wrong
 
 - A report has no `label:`. Its title comes from its `name`.
-- A `notExists` check cannot read its own entity, so "no two of these may overlap" is a Java class, not a check.
+- A `notExists` check cannot read its own entity, so "no two of these may overlap" is a Java class, not a check: a `calculatedActionOnCreate` that throws an `org.eclipse.dirigible.sdk.db.ValidationException` with the message. Do this only for a rule no check can carry.
+- A field with `number:` needs its series declared in a file beside the intent, `<project>.numbers`. Write it too. Without it the application publishes, and then refuses its first document with an error 500:
+
+  ```json
+  {"series": [{"name": "Sales Invoice", "prefix": "SI", "size": 10}]}
+  ```
+
+  `name` is the `series:` of the intent, `size` the whole length with the prefix.
+- `required: true` on a new field of an entity that already has records: the old ones stay empty, and each is refused at its next change until somebody fills it. Say so, or use a `requiredWhen` check that spares them.
+- `timeout:` on a task leaves the task where it is. To hand it to somebody else after some days, let the timeout's step move the record to a status of its own (`Escalated`), and end the task on that move: `endOn: [{ onTransition: <Entity>, when: "Status == Escalated", next: <the other person's task> }]`. `endOn` is refused inside a `forEach`, so when every line has a task, start a process per line. When a date field already holds the deadline, `expire:` is shorter.
+- Stock on hand, from movements with a positive quantity and a direction: a report with a `union:` of the entity with itself, one member with `amount: quantity` for what came in, one with `amount: "-quantity"` for what went out.
 - A process that starts `onCreate` of a document starts before the document has lines. When the decision depends on the total, begin with a user task in which the author submits it.
 - A total on the document's header is a roll-up over its lines ([postings-and-totals.md](references/postings-and-totals.md)). `aggregate: true` on the line's amount gives the footer alone.
 
@@ -57,7 +67,8 @@ curl -s -u admin:admin -H 'Content-Type: text/plain' --data-binary @app.intent \
   http://localhost:8080/services/ide/intent/validate | jq .issues
 ```
 
-- An empty list: the file is valid and nothing in it would be dropped. Otherwise each entry names the place and the reason. Correct exactly that and check again. The answer also repeats the whole model, which is why only `issues` is printed.
+- An empty list: the file is valid. Otherwise each entry names the place and the reason. Correct exactly that and check again. The answer also repeats the whole model, which is why only `issues` is printed.
+- An empty list does not prove every name. Read these again yourself, a mistake in them is not reported: a field in the `filter:` of a `union:` member, a value compared across a relation (`Contract.Status != 1`, by its seed id), the role of an `assignee:`, a series missing from the `.numbers` file.
 - For a file with `uses:`, or to check against the project's own settings, add `?workspace=<workspace>&project=<project>&path=app.intent`. The other models must be in the same workspace.
 - `admin` / `admin` is the default of a local trial. For any other address ask the user for the address, never for a password: let them put the sign-in in `~/.netrc` and use `curl --netrc`.
 - When nothing runs, offer to start a local one, and start it only when the user agrees:
@@ -81,4 +92,4 @@ The intent says what the application means. How something is computed or exchang
 | The exact legal look of a printed document | the `.print` template, generated once and then edited by hand |
 | A screen or a number of its own kind | an `actions:` page or a `widgets:` tile over an endpoint of the project |
 
-Propose the intent's side of it, name the class or the file to write, and say plainly that it is written by hand.
+Propose the intent's side of it, name the class or the file to write, and say plainly that it is written by hand: the application publishes without it, so nothing else will remind the user. Offer to write it.

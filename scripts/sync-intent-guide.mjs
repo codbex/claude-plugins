@@ -13,9 +13,9 @@
 // Writes the references of the write-intent skill from the guide the Intent Editor's own assistant
 // uses, taken from the Eclipse Dirigible release the codbex products of the same version carry.
 //
-//   node scripts/sync-intent-guide.mjs 15.63.0            write the references of that release
+//   node scripts/sync-intent-guide.mjs 15.66.0            write the references of that release
 //   node scripts/sync-intent-guide.mjs --check            fail when a reference is not what the recorded release gives
-//   node scripts/sync-intent-guide.mjs 15.63.0 <file>     read the guide from a local file instead of GitHub
+//   node scripts/sync-intent-guide.mjs 15.66.0 <file>     read the guide from a local file instead of GitHub
 //
 // Every part of the guide goes to exactly one file. A part the map below does not name stops the
 // script, so a construct added by a release is never left out in silence.

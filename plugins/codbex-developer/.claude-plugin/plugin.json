@@ -1,13 +1,17 @@
 {
   "name": "codbex-developer",
   "displayName": "codbex Developer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Build applications on the codbex products: write an intent, offer the application's data to AI assistants, and connect an assistant to a running application.",
   "author": {
     "name": "codbex",
     "url": "https://www.codbex.com"
   },
-  "homepage": "https://github.com/codbex/claude-plugins",
+  "icon": "./logo.png",
+  "homepage": "https://www.codbex.com/documentation/tooling/claude-plugin",
+  "documentationUrl": "https://www.codbex.com/documentation/tooling/claude-plugin",
+  "supportUrl": "https://github.com/codbex/claude-plugins/issues",
+  "privacyPolicyUrl": "https://www.codbex.com/legal/privacy-policy",
   "repository": "https://github.com/codbex/claude-plugins",
   "license": "EPL-2.0",
   "keywords": ["codbex", "dirigible", "intent", "low-code", "java", "mcp"]
