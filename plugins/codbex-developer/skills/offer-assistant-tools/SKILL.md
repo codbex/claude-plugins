@@ -19,7 +19,7 @@ This describes version 15.63 and later. Assistants cannot reach an application o
 | "Show me this ticket" | `read` |
 | "Which tickets of this customer ..." | `search`, with `by` for exact values and `text` for a word |
 | "How many, how much, on average, per month or customer" | `aggregate` |
-| "What do we have on hand", "the movements of last month": a sum with a sign, or a list between two dates | `report`. The report's `parameters:` are the arguments of the tool |
+| "What do we have on hand", "the movements of last month": a sum with a sign, or a list between two dates | `report`. The report's `parameters:` are the arguments of the tool, and its `period:` adds `fromDate` and `toDate` |
 | "The ones waiting the longest", any rule of its own | `endpoint`, a Java class under `custom/` |
 | "Open a ticket", "change its priority" | `create`, `update` |
 | "Close it", a status move the model already has | `action`, over a transition |
@@ -56,7 +56,7 @@ tools:
 Every key and every refusal is in [tools.md](../write-intent/references/tools.md) of the `write-intent` skill. Read it before writing, and check the file as that skill describes.
 
 - `name` is what the call is made by: lower snake case. `title` is what the person reads, in their language.
-- `description` is what the model chooses by. Say what the tool answers and when to use it, to a reader who knows nothing about the application.
+- `description` is what the model chooses by. Say what the tool answers and when to use it, to a reader who knows nothing about the application. Say also what the arguments do not: what each id of a fixed list means ("1 for goods in, 2 for goods out"), which tool finds the id of a record, and which period is answered without dates.
 
 In hand-written Java, `@Tool` on a method of a `@Controller` does the same: a `@Get` reads, a `@Post` or a `@Put` proposes, a `@Delete` is never a tool.
 

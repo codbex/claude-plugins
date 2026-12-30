@@ -20,10 +20,12 @@ In Claude Code:
 The references of the `write-intent` skill are generated from the guide the Intent Editor's own assistant uses, so there is no second copy to keep by hand. For a new release of the products:
 
 ```bash
-node scripts/sync-intent-guide.mjs 15.63.0
+node scripts/sync-intent-guide.mjs 15.66.0
 ```
 
 The script stops when the release added a construct it has no file for: name one in its map. Then raise `version` in the plugin's `plugin.json`, because installed plugins are updated only when it changes.
+
+Then run the [examples](examples), the set the plugin is judged by.
 
 Before a pull request:
 
